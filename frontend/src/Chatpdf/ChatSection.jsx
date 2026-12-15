@@ -37,7 +37,61 @@ export default function ChatSection({ messages, onSendMessage, onAddSource, sele
           <div className="chat-messages-3">
             {messages.map((msg) => (
               <div key={msg.id} className={`message-3 ${msg.sender}-3`}>
-                <div className={`message-content-3 message-${msg.sender}-3`}>{msg.text}</div>
+                <div className={`message-content-3 message-${msg.sender}-3`}>
+                  <div>{msg.streaming && !msg.text ? "Thinking..." : msg.text}</div>
+                  {msg.sender === "ai" && !msg.streaming && (msg.refused || msg.cacheHit || (msg.citations && msg.citations.length > 0)) && (
+                    <div
+                      style={{
+                        display: "flex",
+                        flexWrap: "wrap",
+                        gap: "6px",
+                        marginTop: "8px",
+                        fontSize: "0.75rem",
+                      }}
+                    >
+                      {msg.refused && (
+                        <span
+                          style={{
+                            padding: "2px 8px",
+                            borderRadius: "999px",
+                            background: "rgba(249, 115, 22, 0.16)",
+                            color: "#ea580c",
+                            fontWeight: 600,
+                          }}
+                        >
+                          Refused (Out of Scope)
+                        </span>
+                      )}
+                      {msg.cacheHit && (
+                        <span
+                          style={{
+                            padding: "2px 8px",
+                            borderRadius: "999px",
+                            background: "rgba(16, 185, 129, 0.16)",
+                            color: "#059669",
+                            fontWeight: 600,
+                          }}
+                        >
+                          Cached
+                        </span>
+                      )}
+                      {msg.citations?.map((cit, idx) => (
+                        <span
+                          key={idx}
+                          style={{
+                            padding: "2px 8px",
+                            borderRadius: "999px",
+                            background: "rgba(59, 130, 246, 0.14)",
+                            color: "#2563eb",
+                            fontWeight: 500,
+                          }}
+                        >
+                          {cit}
+                        </span>
+                      ))}
+                    </div>
+                  )}
+                </div>
               </div>
             ))}
           </div>

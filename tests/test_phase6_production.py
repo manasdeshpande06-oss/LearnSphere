@@ -13,6 +13,7 @@ from sqlalchemy import create_engine
 from sqlalchemy.orm import sessionmaker
 
 from app.cache.query_cache import QueryCache
+from app.config import estimate_query_cost_usd
 from app.db.database import get_db, init_db
 from app.dependencies import (
     get_embedder,
@@ -245,4 +246,66 @@ def test_langfuse_tracer_noop_when_keys_unset() -> None:
         with tracer.span("retrieve", {"k": 5}) as child_span:
             child_span.update(output={"hits": 3})
         tracer.record_outcome(root_span, refused=False, cache_hit=False, citation_count=1)
+
+
+def test_estimate_query_cost_usd_exact_values() -> None:
+    cost = estimate_query_cost_usd(
+        prompt_tokens=1_000_000,
+        completion_tokens=500_000,
+        input_rate_per_1m=0.10,
+        output_rate_per_1m=0.40,
+    )
+    assert math.isclose(cost, 0.30, rel_tol=1e-9)
+    assert estimate_query_cost_usd(0, 0, 0.10, 0.40) == 0.0
+
+
+def test_cache_hit_records_zero_tokens_and_zero_cost(phase6_env) -> None:
+    client, llm, _ = phase6_env
+    headers = _demo_headers(client)
+
+    pdf = _make_pdf_bytes("AdamW decouples weight decay from adaptive gradients.")
+    assert (
+        client.post(
+            "/api/ingest/pdf",
+            headers=headers,
+            files={"file": ("notes.pdf", pdf, "application/pdf")},
+        ).status_code
+        == 201
+    )
+
+    recorded_outcomes: list[dict] = []
+    original_record = RAGTracer.record_outcome
+
+    def spy_record_outcome(trace_span, **kwargs):
+        recorded_outcomes.append(kwargs)
+        original_record(trace_span, **kwargs)
+
+    from unittest.mock import patch
+
+    with patch.object(RAGTracer, "record_outcome", side_effect=spy_record_outcome):
+        miss = client.post("/api/query", headers=headers, json={"query": "What does AdamW do?"})
+        assert miss.status_code == 200 and miss.json()["cache_hit"] is False
+
+        hit = client.post("/api/query", headers=headers, json={"query": "  what   DOES adamw do? "})
+        assert hit.status_code == 200 and hit.json()["cache_hit"] is True
+
+    assert len(recorded_outcomes) == 2
+    assert recorded_outcomes[0]["cache_hit"] is False
+    assert recorded_outcomes[0]["prompt_tokens"] > 0
+    assert recorded_outcomes[0]["estimated_cost_usd"] > 0.0
+
+    assert recorded_outcomes[1]["cache_hit"] is True
+    assert recorded_outcomes[1]["prompt_tokens"] == 0
+    assert recorded_outcomes[1]["completion_tokens"] == 0
+    assert recorded_outcomes[1]["estimated_cost_usd"] == 0.0
+    assert llm.call_count == 2
+
+
+def test_query_cache_whitespace_and_casing_normalization() -> None:
+    cache = QueryCache(ttl_seconds=600.0, max_size=32)
+    cache.set(1, "src_1", "What is RRF?", {"answer": "Reciprocal Rank Fusion"})
+
+    assert cache.get(1, "src_1", "  what   is   rrf? ") == {"answer": "Reciprocal Rank Fusion"}
+    assert cache.get(1, "src_1", "WHAT IS RRF?") == {"answer": "Reciprocal Rank Fusion"}
+    assert cache.get(2, "src_1", "What is RRF?") is None
 

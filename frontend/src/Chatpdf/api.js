@@ -135,6 +135,104 @@ export async function queryRag(query, sourceId = null) {
   });
 }
 
+export async function queryRagStream(
+  query,
+  sourceId = null,
+  { onToken, onDone } = {}
+) {
+  const token = getAuthToken();
+  const headers = new Headers({ "Content-Type": "application/json" });
+  if (token) {
+    headers.set("Authorization", `Bearer ${token}`);
+  }
+
+  let response;
+  try {
+    response = await fetch(`${API_BASE_URL}/query/stream`, {
+      method: "POST",
+      headers,
+      body: JSON.stringify({ query, source_id: sourceId }),
+    });
+  } catch {
+    const fallback = await queryRag(query, sourceId);
+    if (fallback.answer) onToken?.(fallback.answer);
+    onDone?.(fallback);
+    return fallback;
+  }
+
+  if (response.status === 401) {
+    clearAuthSession();
+    if (typeof window !== "undefined" && window.location.pathname !== "/getstarted") {
+      window.location.assign("/getstarted");
+    }
+    throw new Error("Unauthorized");
+  }
+
+  if (!response.ok) {
+    const data = await response.json().catch(() => ({}));
+    const message = data?.detail || `Request failed with status ${response.status}`;
+    const err = new Error(message);
+    err.status = response.status;
+    throw err;
+  }
+
+  if (!response.body || typeof response.body.getReader !== "function") {
+    const fallback = await queryRag(query, sourceId);
+    if (fallback.answer) onToken?.(fallback.answer);
+    onDone?.(fallback);
+    return fallback;
+  }
+
+  const reader = response.body.getReader();
+  const decoder = new TextDecoder("utf-8");
+  let buffer = "";
+  let fullAnswer = "";
+  let finalMeta = { citations: [], refused: false, cache_hit: false };
+
+  const processLine = (rawLine) => {
+    const line = rawLine.trim();
+    if (!line.startsWith("data:")) return;
+    const payloadStr = line.slice(5).trim();
+    if (!payloadStr) return;
+
+    const evt = JSON.parse(payloadStr);
+    if (evt.type === "token") {
+      const content = evt.content || "";
+      fullAnswer += content;
+      onToken?.(content);
+    } else if (evt.type === "done") {
+      finalMeta = {
+        citations: Array.isArray(evt.citations) ? evt.citations : [],
+        refused: Boolean(evt.refused),
+        cache_hit: Boolean(evt.cache_hit),
+      };
+      onDone?.(finalMeta);
+    } else if (evt.type === "error") {
+      throw new Error(evt.detail || "Streaming failed");
+    }
+  };
+
+  while (true) {
+    const { value, done } = await reader.read();
+    if (done) break;
+    buffer += decoder.decode(value, { stream: true });
+    const lines = buffer.split("\n");
+    buffer = lines.pop() || "";
+    for (const line of lines) {
+      processLine(line);
+    }
+  }
+
+  buffer += decoder.decode();
+  if (buffer.trim()) {
+    for (const line of buffer.split("\n")) {
+      processLine(line);
+    }
+  }
+
+  return { answer: fullAnswer, ...finalMeta };
+}
+
 export async function generateRecall(sourceId, numQuestions = 5) {
   return apiFetch("/recall/generate", {
     method: "POST",

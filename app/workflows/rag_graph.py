@@ -44,6 +44,8 @@ class RAGState(TypedDict):
     answer: str
     citations: list[str]
     refused: bool
+    prompt_tokens: int
+    completion_tokens: int
 
 
 class RAGWorkflow:
@@ -83,8 +85,14 @@ class RAGWorkflow:
             )
             return {"retrieved_chunks": reranked}
 
+    def _consume_call_tokens(self, prompt: str, output_text: str) -> tuple[int, int]:
+        usage = getattr(self.llm_provider, "last_usage", None)
+        if usage is not None:
+            return int(usage.prompt_tokens), int(usage.completion_tokens)
+        return max(1, len(prompt) // 4), max(1, len(output_text) // 4)
+
     def _grade_relevance_node(self, state: RAGState) -> dict:
-        with self.tracer.span("grade_relevance"):
+        with self.tracer.span("grade_relevance") as grade_span:
             chunks = state.get("retrieved_chunks") or []
             if not chunks:
                 return {"is_relevant": False}
@@ -115,7 +123,13 @@ class RAGWorkflow:
                     "excerpts directly contain facts that answer the question. Otherwise return false."
                 ),
             )
-            return {"is_relevant": bool(grade.is_relevant)}
+            in_tok, out_tok = self._consume_call_tokens(prompt, grade.model_dump_json())
+            grade_span.update(metadata={"prompt_tokens": in_tok, "completion_tokens": out_tok})
+            return {
+                "is_relevant": bool(grade.is_relevant),
+                "prompt_tokens": state.get("prompt_tokens", 0) + in_tok,
+                "completion_tokens": state.get("completion_tokens", 0) + out_tok,
+            }
 
     @staticmethod
     def _route_after_grade(state: RAGState) -> str:
@@ -130,7 +144,7 @@ class RAGWorkflow:
             }
 
     def _generate_node(self, state: RAGState) -> dict:
-        with self.tracer.span("generate"):
+        with self.tracer.span("generate") as gen_span:
             chunks = state.get("retrieved_chunks") or []
             valid_labels = [chunk.citation_label for chunk in chunks]
             valid_label_set = set(valid_labels)
@@ -155,6 +169,8 @@ class RAGWorkflow:
                     "citation labels verbatim."
                 ),
             )
+            in_tok, out_tok = self._consume_call_tokens(prompt, generated.model_dump_json())
+            gen_span.update(metadata={"prompt_tokens": in_tok, "completion_tokens": out_tok})
 
             # Keep only citations that belong to retrieved chunks.
             verified_citations: list[str] = []
@@ -174,6 +190,8 @@ class RAGWorkflow:
                 "refused": False,
                 "answer": generated.answer.strip(),
                 "citations": verified_citations,
+                "prompt_tokens": state.get("prompt_tokens", 0) + in_tok,
+                "completion_tokens": state.get("completion_tokens", 0) + out_tok,
             }
 
     def _build_graph(self):
@@ -210,6 +228,8 @@ class RAGWorkflow:
             "answer": "",
             "citations": [],
             "refused": False,
+            "prompt_tokens": 0,
+            "completion_tokens": 0,
         }
         return self._graph.invoke(initial_state)
 

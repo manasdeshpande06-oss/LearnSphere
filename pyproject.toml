@@ -33,6 +33,8 @@ dependencies = [
 dev = [
     "pytest",
     "httpx",
+    "deepeval",
+    "locust",
 ]
 
 [tool.setuptools.packages.find]

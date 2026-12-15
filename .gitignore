@@ -18,6 +18,7 @@ __pycache__/
 *.sqlite3
 qdrant_storage/
 evals/last_eval_report.json
+evals/chunk_ablation_report.json
 
 # Node & Frontend Build
 node_modules/

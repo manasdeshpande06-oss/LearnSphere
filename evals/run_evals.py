@@ -34,7 +34,14 @@ T = TypeVar("T", bound=BaseModel)
 EVALS_DIR = Path(__file__).parent
 DATASET_PATH = EVALS_DIR / "golden_dataset.json"
 REPORT_PATH = EVALS_DIR / "last_eval_report.json"
+CHUNK_REPORT_PATH = EVALS_DIR / "chunk_ablation_report.json"
 EVAL_USER_ID = 999001
+
+CHUNK_SWEEP_CONFIGS: list[tuple[str, int, int]] = [
+    ("small", 300, 50),
+    ("medium", 600, 100),
+    ("large", 1000, 150),
+]
 
 
 class DeterministicMockEmbedder:
@@ -100,6 +107,20 @@ class DeterministicMockLLM:
         raise ValueError(f"Unsupported mock schema: {response_schema}")
 
 
+def compute_mrr_at_k(
+    retrieved_ids_or_pages: list[Any],
+    expected_set: set[Any],
+    k: int = 5,
+) -> float:
+    """Compute Mean Reciprocal Rank (1 / rank) for the first relevant hit within top `k`."""
+    if not expected_set or k <= 0:
+        return 0.0
+    for rank, item in enumerate(retrieved_ids_or_pages[:k], start=1):
+        if item in expected_set:
+            return 1.0 / rank
+    return 0.0
+
+
 def _percentile(values: list[float], pct: float) -> float:
     if not values:
         return 0.0
@@ -111,17 +132,19 @@ def _percentile(values: list[float], pct: float) -> float:
 def _build_eval_store(
     pdf_path: Path,
     embedder: Embedder,
-) -> QdrantVectorStore:
+    chunk_size: int = 400,
+    chunk_overlap: int = 60,
+) -> tuple[QdrantVectorStore, int]:
     if not pdf_path.exists():
         build_pdf(pdf_path)
 
     segments = parse_pdf(pdf_path, source_id="eval_ml_systems", source_name=pdf_path.name)
-    chunks = chunk_segments(segments, chunk_size=400, chunk_overlap=60)
+    chunks = chunk_segments(segments, chunk_size=chunk_size, chunk_overlap=chunk_overlap)
     embeddings = embedder.embed_texts([c.text for c in chunks])
 
     store = QdrantVectorStore(location=":memory:", collection_name="eval_ablation_chunks")
     store.upsert_chunks(user_id=EVAL_USER_ID, chunks=chunks, embeddings=embeddings)
-    return store
+    return store, len(chunks)
 
 
 def _run_baseline_query(
@@ -193,6 +216,7 @@ def _evaluate_mode(
     )
 
     recall_hits = 0
+    mrr_sum = 0.0
     answerable_total = 0
     refusal_hits = 0
     unanswerable_total = 0
@@ -230,12 +254,16 @@ def _evaluate_mode(
             if case_citation_ok:
                 citation_hits += 1
             case_recall_ok = None
+            case_mrr = None
         else:
             answerable_total += 1
             expected_cit = case["expected_citation"]
             case_recall_ok = expected_cit in retrieved_labels
             if case_recall_ok:
                 recall_hits += 1
+            expected_set = {expected_cit} if expected_cit else set()
+            case_mrr = compute_mrr_at_k(retrieved_labels, expected_set, k=5)
+            mrr_sum += case_mrr
             facts_ok = all(fact.lower() in answer_lower for fact in case["expected_facts"])
             case_faithful = (not refused) and facts_ok
             if case_faithful:
@@ -251,9 +279,15 @@ def _evaluate_mode(
         per_case.append(
             {
                 "id": case["id"],
+                "query": case["query"],
+                "answer": state["answer"],
+                "retrieval_context": [
+                    f"{c.citation_label} {c.text}" for c in state["retrieved_chunks"][:5]
+                ],
                 "should_refuse": case["should_refuse"],
                 "refused": refused,
                 "recall_at_5_hit": case_recall_ok,
+                "mrr_at_5": round(case_mrr, 4) if case_mrr is not None else None,
                 "faithful": case_faithful,
                 "citation_ok": case_citation_ok,
                 "returned_citations": returned_citations,
@@ -268,6 +302,7 @@ def _evaluate_mode(
         "answerable_cases": answerable_total,
         "unanswerable_cases": unanswerable_total,
         "recall_at_5": (recall_hits / answerable_total) if answerable_total else 1.0,
+        "mrr_at_5": (mrr_sum / answerable_total) if answerable_total else 1.0,
         "faithfulness": (faithful_hits / total) if total else 0.0,
         "citation_accuracy": (citation_hits / total) if total else 0.0,
         "refusal_accuracy": (refusal_hits / unanswerable_total) if unanswerable_total else 1.0,
@@ -282,6 +317,7 @@ def _print_single_table(metrics: dict[str, Any], mock: bool) -> None:
     print("| Metric | Score |")
     print("| --- | --- |")
     print(f"| Recall@5 | {metrics['recall_at_5']:.2%} |")
+    print(f"| MRR@5 | {metrics['mrr_at_5']:.2f} |")
     print(f"| Faithfulness | {metrics['faithfulness']:.2%} |")
     print(f"| Citation Accuracy | {metrics['citation_accuracy']:.2%} |")
     print(f"| Refusal Accuracy | {metrics['refusal_accuracy']:.2%} |")
@@ -293,8 +329,16 @@ def _print_comparison_table(baseline: dict[str, Any], production: dict[str, Any]
     print(f"\n### LearnSphere AI Ablation Benchmark ({mode_label}, n={production['total_cases']})\n")
     print("| Metric | Baseline (Dense Only) | Production (Hybrid + Rerank + LangGraph) | Delta |")
     print("| --- | --- | --- | --- |")
+
+    b_recall = baseline["recall_at_5"] * 100.0
+    p_recall = production["recall_at_5"] * 100.0
+    print(f"| Recall@5 | {b_recall:.2f}% | {p_recall:.2f}% | {p_recall - b_recall:+.2f} pp |")
+
+    b_mrr = baseline["mrr_at_5"]
+    p_mrr = production["mrr_at_5"]
+    print(f"| MRR@5 | {b_mrr:.2f} | {p_mrr:.2f} | {p_mrr - b_mrr:+.2f} |")
+
     for key, label in [
-        ("recall_at_5", "Recall@5"),
         ("faithfulness", "Faithfulness"),
         ("citation_accuracy", "Citation Accuracy"),
         ("refusal_accuracy", "Refusal Accuracy"),
@@ -307,6 +351,21 @@ def _print_comparison_table(baseline: dict[str, Any], production: dict[str, Any]
     b_lat = baseline["p95_latency_ms"]
     p_lat = production["p95_latency_ms"]
     print(f"| P95 Latency | {b_lat:.1f} ms | {p_lat:.1f} ms | {p_lat - b_lat:+.1f} ms |")
+
+
+def _build_eval_runtime(mock: bool) -> tuple[Embedder, LLMProvider, FlashRankReranker]:
+    if mock:
+        return (
+            DeterministicMockEmbedder(),
+            DeterministicMockLLM(),
+            FlashRankReranker(enabled=False),
+        )
+    settings = get_settings()
+    return (
+        GeminiEmbedder(settings=settings),
+        get_llm_provider(settings),
+        FlashRankReranker(),
+    )
 
 
 def run_evaluation(
@@ -322,17 +381,8 @@ def run_evaluation(
     pdf_rel = payload.get("source_pdf")
     pdf_path = (EVALS_DIR.parent / pdf_rel) if pdf_rel else OUTPUT_PDF
 
-    if mock:
-        embedder: Embedder = DeterministicMockEmbedder()
-        llm_provider: LLMProvider = DeterministicMockLLM()
-        reranker = FlashRankReranker(enabled=False)
-    else:
-        settings = get_settings()
-        embedder = GeminiEmbedder(settings=settings)
-        llm_provider = get_llm_provider(settings)
-        reranker = FlashRankReranker()
-
-    vector_store = _build_eval_store(pdf_path=pdf_path, embedder=embedder)
+    embedder, llm_provider, reranker = _build_eval_runtime(mock=mock)
+    vector_store, _ = _build_eval_store(pdf_path=pdf_path, embedder=embedder)
 
     report: dict[str, Any] = {
         "generated_at": datetime.now(timezone.utc).isoformat(),
@@ -386,6 +436,76 @@ def run_evaluation(
     return report
 
 
+def run_chunk_sweep(
+    mock: bool = False,
+    dataset_path: Path = DATASET_PATH,
+    report_path: Path = CHUNK_REPORT_PATH,
+) -> dict[str, Any]:
+    """Evaluate production RAG across small, medium, and large chunking configurations."""
+    payload = json.loads(dataset_path.read_text(encoding="utf-8"))
+    cases = payload["cases"]
+    pdf_rel = payload.get("source_pdf")
+    pdf_path = (EVALS_DIR.parent / pdf_rel) if pdf_rel else OUTPUT_PDF
+
+    embedder, llm_provider, reranker = _build_eval_runtime(mock=mock)
+    pacing_delay_sec = 0.0 if mock else 0.5
+
+    sweep_rows: list[dict[str, Any]] = []
+    for name, chunk_size, chunk_overlap in CHUNK_SWEEP_CONFIGS:
+        vector_store, total_chunks = _build_eval_store(
+            pdf_path=pdf_path,
+            embedder=embedder,
+            chunk_size=chunk_size,
+            chunk_overlap=chunk_overlap,
+        )
+        metrics = _evaluate_mode(
+            "production",
+            cases,
+            vector_store,
+            embedder,
+            llm_provider,
+            reranker,
+            pacing_delay_sec=pacing_delay_sec,
+        )
+        sweep_rows.append(
+            {
+                "config": name,
+                "chunk_size": chunk_size,
+                "chunk_overlap": chunk_overlap,
+                "total_chunks": total_chunks,
+                "recall_at_5": metrics["recall_at_5"],
+                "mrr_at_5": metrics["mrr_at_5"],
+                "faithfulness": metrics["faithfulness"],
+                "citation_accuracy": metrics["citation_accuracy"],
+                "refusal_accuracy": metrics["refusal_accuracy"],
+                "p95_latency_ms": metrics["p95_latency_ms"],
+                "metrics": metrics,
+            }
+        )
+
+    mode_label = "Mock (Offline)" if mock else "Live (Gemini)"
+    print(f"\n### LearnSphere AI Chunk-Size Ablation ({mode_label}, n={len(cases)})\n")
+    print("| Config | Chunk Size / Overlap | Total Chunks | Recall@5 | MRR@5 | Faithfulness | P95 Latency (ms) |")
+    print("| --- | --- | --- | --- | --- | --- | --- |")
+    for row in sweep_rows:
+        print(
+            f"| {row['config']} | {row['chunk_size']} / {row['chunk_overlap']} | {row['total_chunks']} | "
+            f"{row['recall_at_5']:.2%} | {row['mrr_at_5']:.2f} | {row['faithfulness']:.2%} | "
+            f"{row['p95_latency_ms']:.1f} ms |"
+        )
+
+    report = {
+        "generated_at": datetime.now(timezone.utc).isoformat(),
+        "mock": mock,
+        "dataset": str(dataset_path),
+        "total_cases": len(cases),
+        "configs": sweep_rows,
+    }
+    report_path.write_text(json.dumps(report, indent=2), encoding="utf-8")
+    print(f"\nSaved chunk ablation report to {report_path}")
+    return report
+
+
 def main() -> None:
     parser = argparse.ArgumentParser(description="Run LearnSphere AI RAG evaluation suite.")
     parser.add_argument(
@@ -399,13 +519,21 @@ def main() -> None:
         help="Run side-by-side ablation comparing Baseline (Dense Only) vs Production.",
     )
     parser.add_argument(
+        "--sweep-chunks",
+        action="store_true",
+        help="Evaluate production RAG across small, medium, and large chunking configs.",
+    )
+    parser.add_argument(
         "--mode",
         choices=["baseline", "production"],
         default="production",
         help="Evaluation mode when --compare is not set.",
     )
     args = parser.parse_args()
-    run_evaluation(mock=args.mock, compare=args.compare, mode=args.mode)
+    if args.sweep_chunks:
+        run_chunk_sweep(mock=args.mock)
+    else:
+        run_evaluation(mock=args.mock, compare=args.compare, mode=args.mode)
 
 
 if __name__ == "__main__":

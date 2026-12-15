@@ -138,6 +138,30 @@ python evals/run_evals.py --compare --mock
 
 ---
 
+## CI/CD Quality Gates
+
+Every push and pull request to `main` runs [.github/workflows/ci_evals.yml](.github/workflows/ci_evals.yml), executing the full `pytest` suite (including [tests/test_eval_gates.py](tests/test_eval_gates.py)), the 30-question mock ablation harness, and the Vite production build—100% offline with zero API keys required.
+
+| Gate | Offline CI Threshold | Live DeepEval Threshold (`RUN_LIVE_EVALS=1`) |
+| --- | --- | --- |
+| Recall@5 | `>= 85%` | Enforced via `run_evals.py` |
+| Faithfulness | `>= 85%` | DeepEval `FaithfulnessMetric >= 0.80` |
+| Answer Relevancy | — | DeepEval `AnswerRelevancyMetric >= 0.80` |
+| Citation Accuracy | `>= 85%` | Verified against retrieved chunks |
+| Refusal Accuracy | `>= 65%` | `100%` refusal on out-of-scope cases |
+
+Run offline CI gates locally:
+```bash
+.venv/bin/pytest -v
+```
+
+Run live Gemini + DeepEval LLM-as-a-judge gates:
+```bash
+RUN_LIVE_EVALS=1 GEMINI_API_KEY=<your-key> .venv/bin/pytest tests/test_eval_gates.py -v
+```
+
+---
+
 ## Cloud Deployment (Vercel + Render/Railway + Neon + Qdrant Cloud)
 
 1. **Managed Postgres (Neon):** Create a Neon project and copy the SQLAlchemy connection string (`postgresql+psycopg2://...sslmode=require`) for `DATABASE_URL`.
@@ -155,4 +179,14 @@ python evals/run_evals.py --compare --mock
 
 ```bash
 .venv/bin/pytest -v
+```
+
+---
+
+## Load Testing
+
+Simulate 25 concurrent users for 60 seconds against a running FastAPI instance (`uvicorn app.main:app --port 8000`) using [load_tests/locustfile.py](load_tests/locustfile.py) (50% unique cache-miss queries, 30% repeated cache-hit queries, and 20% prompt-injection guardrail probes; exits non-zero if unexpected failures exceed 1%):
+
+```bash
+.venv/bin/locust -f load_tests/locustfile.py --headless -u 25 -r 5 -t 60s --stop-timeout 10s --host http://127.0.0.1:8000
 ```

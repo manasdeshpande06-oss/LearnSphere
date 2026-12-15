@@ -8,7 +8,7 @@ import ChatSection from "./ChatSection";
 import RightPanel from "./RightPanel";
 import CreateNotebookModal from "./CreateNotebookModal";
 import AddSourceModal from "./AddSourceModal";
-import { ingestYoutube, listDocuments, queryRag, uploadPdf } from "./api";
+import { ingestYoutube, listDocuments, queryRagStream, uploadPdf } from "./api";
 import { useAuth } from "../context/AuthContext";
 import useStudyTracker from "../hooks/useStudyTracker";
 import StudyTrackerWidget from "./StudyTrackerWidget";
@@ -144,31 +144,61 @@ export default function ChatpdfDashboard() {
 
   const handleSendMessage = async (text) => {
     const userMessage = { id: Date.now(), sender: "user", text };
-    setMessages((prev) => [...prev, userMessage]);
+    const aiMessageId = Date.now() + 1;
+    setMessages((prev) => [
+      ...prev,
+      userMessage,
+      {
+        id: aiMessageId,
+        sender: "ai",
+        text: "",
+        citations: [],
+        refused: false,
+        cacheHit: false,
+        streaming: true,
+      },
+    ]);
 
     try {
-      const data = await queryRag(text, activeSource?.source_id || null);
-      const citationsText =
-        data.citations && data.citations.length > 0
-          ? `\n\nSources: ${data.citations.join(" ")}`
-          : "";
-
-      const aiMessage = {
-        id: Date.now() + 1,
-        sender: "ai",
-        text: `${data.answer || "No answer found."}${citationsText}`,
-      };
-      setMessages((prev) => [...prev, aiMessage]);
+      await queryRagStream(text, activeSource?.source_id || null, {
+        onToken: (chunk) => {
+          setMessages((prev) =>
+            prev.map((msg) =>
+              msg.id === aiMessageId
+                ? { ...msg, text: `${msg.text}${chunk}` }
+                : msg
+            )
+          );
+        },
+        onDone: (meta) => {
+          setMessages((prev) =>
+            prev.map((msg) =>
+              msg.id === aiMessageId
+                ? {
+                    ...msg,
+                    citations: meta.citations || [],
+                    refused: Boolean(meta.refused),
+                    cacheHit: Boolean(meta.cache_hit),
+                    streaming: false,
+                  }
+                : msg
+            )
+          );
+        },
+      });
     } catch (err) {
       console.error("Chat error:", err);
-      setMessages((prev) => [
-        ...prev,
-        {
-          id: Date.now() + 1,
-          sender: "ai",
-          text: err.message || "Backend not responding.",
-        },
-      ]);
+      setMessages((prev) =>
+        prev.map((msg) =>
+          msg.id === aiMessageId
+            ? {
+                ...msg,
+                text: err.message || "Backend not responding.",
+                streaming: false,
+              }
+            : msg
+        )
+      );
     }
   };
 

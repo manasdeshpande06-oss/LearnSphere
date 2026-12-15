@@ -16,8 +16,11 @@ logger = logging.getLogger(__name__)
 class _NoOpSpan:
     """Zero-overhead span object used when Langfuse keys are absent."""
 
-    def update(self, **_kwargs: Any) -> None:
-        return None
+    def __init__(self) -> None:
+        self.last_update: dict[str, Any] = {}
+
+    def update(self, **kwargs: Any) -> None:
+        self.last_update.update(kwargs)
 
 
 class RAGTracer:
@@ -139,14 +142,25 @@ class RAGTracer:
         refused: bool,
         cache_hit: bool,
         citation_count: int,
+        prompt_tokens: int = 0,
+        completion_tokens: int = 0,
+        estimated_cost_usd: float = 0.0,
     ) -> None:
-        """Attach final RAG outcome metadata to the active trace span."""
-        if trace_span is None or isinstance(trace_span, _NoOpSpan):
+        """Attach final RAG outcome, token usage, and cost metadata to the active span."""
+        if trace_span is None:
             return
+        payload = {
+            "refused": refused,
+            "cache_hit": cache_hit,
+            "citation_count": citation_count,
+            "prompt_tokens": prompt_tokens,
+            "completion_tokens": completion_tokens,
+            "estimated_cost_usd": round(estimated_cost_usd, 8),
+        }
         try:
             trace_span.update(
-                output={"refused": refused, "cache_hit": cache_hit, "citation_count": citation_count},
-                metadata={"refused": refused, "cache_hit": cache_hit, "citation_count": citation_count},
+                output=payload,
+                metadata=payload,
             )
         except Exception:
             pass
