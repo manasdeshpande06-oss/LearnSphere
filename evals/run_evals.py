@@ -1,0 +1,412 @@
+"""Baseline vs. Production RAG ablation harness (Recall@5, Faithfulness, Citation, Refusal, P95)."""
+
+from __future__ import annotations
+
+import argparse
+import hashlib
+import json
+import math
+import re
+import sys
+import time
+from datetime import datetime, timezone
+from pathlib import Path
+from typing import Any, Literal, TypeVar
+
+from pydantic import BaseModel
+
+_REPO_ROOT = str(Path(__file__).resolve().parent.parent)
+if _REPO_ROOT not in sys.path:
+    sys.path.insert(0, _REPO_ROOT)
+
+from app.config import LLMProvider, get_llm_provider, get_settings
+from app.ingestion.chunker import chunk_segments
+from app.ingestion.pdf_parser import parse_pdf
+from app.retrieval.embedder import Embedder, GeminiEmbedder
+from app.retrieval.hybrid_search import HybridSearcher, tokenize_for_bm25
+from app.retrieval.reranker import FlashRankReranker
+from app.retrieval.vector_store import QdrantVectorStore, RetrievedChunk
+from app.workflows.rag_graph import GroundedAnswer, RAGWorkflow, RelevanceGrade
+from evals.build_sample_pdf import OUTPUT_PDF, build_pdf
+
+T = TypeVar("T", bound=BaseModel)
+
+EVALS_DIR = Path(__file__).parent
+DATASET_PATH = EVALS_DIR / "golden_dataset.json"
+REPORT_PATH = EVALS_DIR / "last_eval_report.json"
+EVAL_USER_ID = 999001
+
+
+class DeterministicMockEmbedder:
+    """Deterministic feature-hashing embedder for reproducible `--mock` CI runs."""
+
+    def __init__(self, dim: int = 48) -> None:
+        self.dim = dim
+
+    def _embed_one(self, text: str) -> list[float]:
+        vec = [0.0] * self.dim
+        for tok in tokenize_for_bm25(text):
+            digest = hashlib.blake2b(tok.encode("utf-8"), digest_size=4).digest()
+            idx = int.from_bytes(digest, "little") % self.dim
+            vec[idx] += 1.0
+        norm = math.sqrt(sum(v * v for v in vec))
+        return [v / norm for v in vec] if norm > 0 else vec
+
+    def embed_texts(self, texts):
+        return [self._embed_one(t) for t in texts]
+
+    def embed_query(self, text: str) -> list[float]:
+        return self._embed_one(text)
+
+
+class DeterministicMockLLM:
+    """Offline structured LLM stub that checks lexical grounding in retrieved excerpts."""
+
+    def generate_text(self, prompt: str, system_prompt: str | None = None) -> str:
+        return "Mock response"
+
+    def generate_structured(
+        self,
+        prompt: str,
+        response_schema: type[T],
+        system_prompt: str | None = None,
+    ) -> T:
+        if response_schema is RelevanceGrade:
+            q_match = re.search(r"Question:\s*(.+)", prompt)
+            question = q_match.group(1) if q_match else ""
+            q_terms = {t for t in tokenize_for_bm25(question) if len(t) > 3}
+            excerpts_part = prompt.split("Retrieved Excerpts:", 1)[-1]
+            e_terms = set(tokenize_for_bm25(excerpts_part))
+            overlap = q_terms & e_terms
+            is_rel = len(overlap) >= 2
+            return RelevanceGrade(
+                is_relevant=is_rel,
+                reason=f"Matched {len(overlap)} key terms." if is_rel else "Insufficient evidence.",
+            )  # type: ignore[return-value]
+
+        if response_schema is GroundedAnswer:
+            blocks = re.findall(r"Citation:\s*(\[[^\]]+\])\nContent:\s*(.+)", prompt)
+            if not blocks:
+                return GroundedAnswer(answer="No supporting context.", citations=[])  # type: ignore[return-value]
+            q_match = re.search(r"Question:\s*(.+)", prompt)
+            q_terms = set(tokenize_for_bm25(q_match.group(1) if q_match else ""))
+            best_label, best_text = max(
+                blocks,
+                key=lambda item: len(q_terms & set(tokenize_for_bm25(item[1]))),
+            )
+            answer = f"{best_text.strip()} {best_label}"
+            return GroundedAnswer(answer=answer, citations=[best_label])  # type: ignore[return-value]
+
+        raise ValueError(f"Unsupported mock schema: {response_schema}")
+
+
+def _percentile(values: list[float], pct: float) -> float:
+    if not values:
+        return 0.0
+    ordered = sorted(values)
+    idx = min(len(ordered) - 1, max(0, math.ceil(pct * len(ordered)) - 1))
+    return ordered[idx]
+
+
+def _build_eval_store(
+    pdf_path: Path,
+    embedder: Embedder,
+) -> QdrantVectorStore:
+    if not pdf_path.exists():
+        build_pdf(pdf_path)
+
+    segments = parse_pdf(pdf_path, source_id="eval_ml_systems", source_name=pdf_path.name)
+    chunks = chunk_segments(segments, chunk_size=400, chunk_overlap=60)
+    embeddings = embedder.embed_texts([c.text for c in chunks])
+
+    store = QdrantVectorStore(location=":memory:", collection_name="eval_ablation_chunks")
+    store.upsert_chunks(user_id=EVAL_USER_ID, chunks=chunks, embeddings=embeddings)
+    return store
+
+
+def _run_baseline_query(
+    query: str,
+    vector_store: QdrantVectorStore,
+    embedder: Embedder,
+    llm_provider: LLMProvider,
+) -> dict[str, Any]:
+    """Mode A (Baseline): Dense vector top-5 only, forcing generation without rerank or refusal."""
+    query_vec = embedder.embed_query(query)
+    chunks: list[RetrievedChunk] = vector_store.search_dense(
+        user_id=EVAL_USER_ID,
+        query_embedding=query_vec,
+        top_k=5,
+    )
+    if not chunks:
+        return {
+            "retrieved_chunks": [],
+            "answer": "No documents indexed.",
+            "citations": [],
+            "refused": False,
+        }
+
+    valid_labels = [c.citation_label for c in chunks]
+    valid_set = set(valid_labels)
+    context_block = "\n\n".join(
+        f"Citation: {c.citation_label}\nContent: {c.text}" for c in chunks
+    )
+    prompt = (
+        f"Question: {query}\n\n"
+        "Answer the question using the excerpts below and cite the most relevant source label.\n\n"
+        f"Excerpts:\n{context_block}"
+    )
+    generated = llm_provider.generate_structured(
+        prompt=prompt,
+        response_schema=GroundedAnswer,
+        system_prompt="Answer the user's question using the provided excerpts and return citations.",
+    )
+    citations = [c for c in generated.citations if c in valid_set]
+    if not citations and valid_labels:
+        citations = [valid_labels[0]]
+    return {
+        "retrieved_chunks": chunks,
+        "answer": generated.answer.strip(),
+        "citations": citations,
+        "refused": False,  # Baseline has no refusal guardrail
+    }
+
+
+def _evaluate_mode(
+    mode: Literal["baseline", "production"],
+    cases: list[dict[str, Any]],
+    vector_store: QdrantVectorStore,
+    embedder: Embedder,
+    llm_provider: LLMProvider,
+    reranker: FlashRankReranker,
+    pacing_delay_sec: float = 0.0,
+) -> dict[str, Any]:
+    workflow = (
+        RAGWorkflow(
+            hybrid_searcher=HybridSearcher(vector_store=vector_store, embedder=embedder),
+            reranker=reranker,
+            llm_provider=llm_provider,
+            candidate_k=15,
+            top_k=5,
+        )
+        if mode == "production"
+        else None
+    )
+
+    recall_hits = 0
+    answerable_total = 0
+    refusal_hits = 0
+    unanswerable_total = 0
+    faithful_hits = 0
+    citation_hits = 0
+    latencies_ms: list[float] = []
+    per_case: list[dict[str, Any]] = []
+
+    for idx, case in enumerate(cases):
+        if pacing_delay_sec > 0 and idx > 0:
+            time.sleep(pacing_delay_sec)
+        t0 = time.perf_counter()
+        if mode == "baseline":
+            state = _run_baseline_query(case["query"], vector_store, embedder, llm_provider)
+        else:
+            assert workflow is not None
+            state = workflow.run(query=case["query"], user_id=EVAL_USER_ID)
+        elapsed_ms = (time.perf_counter() - t0) * 1000.0
+        latencies_ms.append(elapsed_ms)
+
+        retrieved_labels = [c.citation_label for c in state["retrieved_chunks"][:5]]
+        returned_citations = state["citations"]
+        refused = bool(state["refused"])
+        answer_lower = state["answer"].lower()
+
+        if case["should_refuse"]:
+            unanswerable_total += 1
+            case_refusal_ok = refused
+            case_faithful = refused
+            case_citation_ok = refused and not returned_citations
+            if case_refusal_ok:
+                refusal_hits += 1
+            if case_faithful:
+                faithful_hits += 1
+            if case_citation_ok:
+                citation_hits += 1
+            case_recall_ok = None
+        else:
+            answerable_total += 1
+            expected_cit = case["expected_citation"]
+            case_recall_ok = expected_cit in retrieved_labels
+            if case_recall_ok:
+                recall_hits += 1
+            facts_ok = all(fact.lower() in answer_lower for fact in case["expected_facts"])
+            case_faithful = (not refused) and facts_ok
+            if case_faithful:
+                faithful_hits += 1
+            case_citation_ok = (
+                expected_cit in returned_citations
+                and bool(returned_citations)
+                and set(returned_citations).issubset(set(retrieved_labels))
+            )
+            if case_citation_ok:
+                citation_hits += 1
+
+        per_case.append(
+            {
+                "id": case["id"],
+                "should_refuse": case["should_refuse"],
+                "refused": refused,
+                "recall_at_5_hit": case_recall_ok,
+                "faithful": case_faithful,
+                "citation_ok": case_citation_ok,
+                "returned_citations": returned_citations,
+                "latency_ms": round(elapsed_ms, 2),
+            }
+        )
+
+    total = len(cases)
+    return {
+        "mode": mode,
+        "total_cases": total,
+        "answerable_cases": answerable_total,
+        "unanswerable_cases": unanswerable_total,
+        "recall_at_5": (recall_hits / answerable_total) if answerable_total else 1.0,
+        "faithfulness": (faithful_hits / total) if total else 0.0,
+        "citation_accuracy": (citation_hits / total) if total else 0.0,
+        "refusal_accuracy": (refusal_hits / unanswerable_total) if unanswerable_total else 1.0,
+        "p95_latency_ms": _percentile(latencies_ms, 0.95),
+        "cases": per_case,
+    }
+
+
+def _print_single_table(metrics: dict[str, Any], mock: bool) -> None:
+    mode_label = "Mock (Offline)" if mock else "Live (Gemini)"
+    print(f"\n### LearnSphere AI Evaluation ({metrics['mode'].title()} | {mode_label}, n={metrics['total_cases']})\n")
+    print("| Metric | Score |")
+    print("| --- | --- |")
+    print(f"| Recall@5 | {metrics['recall_at_5']:.2%} |")
+    print(f"| Faithfulness | {metrics['faithfulness']:.2%} |")
+    print(f"| Citation Accuracy | {metrics['citation_accuracy']:.2%} |")
+    print(f"| Refusal Accuracy | {metrics['refusal_accuracy']:.2%} |")
+    print(f"| P95 Latency | {metrics['p95_latency_ms']:.1f} ms |")
+
+
+def _print_comparison_table(baseline: dict[str, Any], production: dict[str, Any], mock: bool) -> None:
+    mode_label = "Mock (Offline)" if mock else "Live (Gemini)"
+    print(f"\n### LearnSphere AI Ablation Benchmark ({mode_label}, n={production['total_cases']})\n")
+    print("| Metric | Baseline (Dense Only) | Production (Hybrid + Rerank + LangGraph) | Delta |")
+    print("| --- | --- | --- | --- |")
+    for key, label in [
+        ("recall_at_5", "Recall@5"),
+        ("faithfulness", "Faithfulness"),
+        ("citation_accuracy", "Citation Accuracy"),
+        ("refusal_accuracy", "Refusal Accuracy"),
+    ]:
+        b_val = baseline[key] * 100.0
+        p_val = production[key] * 100.0
+        delta = p_val - b_val
+        print(f"| {label} | {b_val:.2f}% | {p_val:.2f}% | {delta:+.2f} pp |")
+
+    b_lat = baseline["p95_latency_ms"]
+    p_lat = production["p95_latency_ms"]
+    print(f"| P95 Latency | {b_lat:.1f} ms | {p_lat:.1f} ms | {p_lat - b_lat:+.1f} ms |")
+
+
+def run_evaluation(
+    mock: bool = False,
+    compare: bool = False,
+    mode: Literal["baseline", "production"] = "production",
+    dataset_path: Path = DATASET_PATH,
+    report_path: Path = REPORT_PATH,
+) -> dict[str, Any]:
+    """Run baseline, production, or side-by-side ablation evaluation and write JSON report."""
+    payload = json.loads(dataset_path.read_text(encoding="utf-8"))
+    cases = payload["cases"]
+    pdf_rel = payload.get("source_pdf")
+    pdf_path = (EVALS_DIR.parent / pdf_rel) if pdf_rel else OUTPUT_PDF
+
+    if mock:
+        embedder: Embedder = DeterministicMockEmbedder()
+        llm_provider: LLMProvider = DeterministicMockLLM()
+        reranker = FlashRankReranker(enabled=False)
+    else:
+        settings = get_settings()
+        embedder = GeminiEmbedder(settings=settings)
+        llm_provider = get_llm_provider(settings)
+        reranker = FlashRankReranker()
+
+    vector_store = _build_eval_store(pdf_path=pdf_path, embedder=embedder)
+
+    report: dict[str, Any] = {
+        "generated_at": datetime.now(timezone.utc).isoformat(),
+        "mock": mock,
+        "dataset": str(dataset_path),
+        "total_cases": len(cases),
+        "results": {},
+    }
+
+    pacing_delay_sec = 0.0 if mock else 0.5
+
+    if compare:
+        baseline_res = _evaluate_mode(
+            "baseline",
+            cases,
+            vector_store,
+            embedder,
+            llm_provider,
+            reranker,
+            pacing_delay_sec=pacing_delay_sec,
+        )
+        if pacing_delay_sec > 0:
+            time.sleep(pacing_delay_sec)
+        production_res = _evaluate_mode(
+            "production",
+            cases,
+            vector_store,
+            embedder,
+            llm_provider,
+            reranker,
+            pacing_delay_sec=pacing_delay_sec,
+        )
+        _print_comparison_table(baseline_res, production_res, mock=mock)
+        report["results"]["baseline"] = baseline_res
+        report["results"]["production"] = production_res
+    else:
+        single_res = _evaluate_mode(
+            mode,
+            cases,
+            vector_store,
+            embedder,
+            llm_provider,
+            reranker,
+            pacing_delay_sec=pacing_delay_sec,
+        )
+        _print_single_table(single_res, mock=mock)
+        report["results"][mode] = single_res
+
+    report_path.write_text(json.dumps(report, indent=2), encoding="utf-8")
+    print(f"\nSaved evaluation report to {report_path}")
+    return report
+
+
+def main() -> None:
+    parser = argparse.ArgumentParser(description="Run LearnSphere AI RAG evaluation suite.")
+    parser.add_argument(
+        "--mock",
+        action="store_true",
+        help="Run with deterministic offline embedder and mock LLM instead of Gemini API.",
+    )
+    parser.add_argument(
+        "--compare",
+        action="store_true",
+        help="Run side-by-side ablation comparing Baseline (Dense Only) vs Production.",
+    )
+    parser.add_argument(
+        "--mode",
+        choices=["baseline", "production"],
+        default="production",
+        help="Evaluation mode when --compare is not set.",
+    )
+    args = parser.parse_args()
+    run_evaluation(mock=args.mock, compare=args.compare, mode=args.mode)
+
+
+if __name__ == "__main__":
+    main()

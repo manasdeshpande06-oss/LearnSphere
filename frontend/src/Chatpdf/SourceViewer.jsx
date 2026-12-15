@@ -26,18 +26,34 @@ export default function SourceViewer({ source, onClose, tracker }) {
     const renderContent = () => {
         switch (source.type) {
             case "pdf":
+                if (source.storagePath && source.storagePath.startsWith("http")) {
+                    return (
+                        <iframe
+                            src={`https://docs.google.com/gview?url=${encodeURIComponent(source.storagePath)}&embedded=true`}
+                            className="source-frame"
+                            title="PDF Viewer"
+                        />
+                    );
+                }
                 return (
-                    <iframe
-                        src={`https://docs.google.com/gview?url=${encodeURIComponent(source.storagePath)}&embedded=true`}
-                        className="source-frame"
-                        title="PDF Viewer"
-                    />
+                    <div className="extracted-text-container" style={{ padding: "1.25rem" }}>
+                        <h4 className="extracted-text-title">📄 Indexed PDF Source</h4>
+                        <p style={{ marginTop: "0.5rem", fontSize: "0.95rem" }}>
+                            <strong>Document:</strong> {source.originalName}
+                        </p>
+                        <p style={{ marginTop: "0.35rem", fontSize: "0.9rem" }}>
+                            <strong>Indexed Chunks:</strong> {source.chunkCount ?? "Ready"}
+                        </p>
+                        <p style={{ marginTop: "0.75rem", fontSize: "0.85rem", opacity: 0.85 }}>
+                            Ask any question in the chat or open <strong>Active Recall Quiz</strong> in the right panel to test your knowledge with page-level citations.
+                        </p>
+                    </div>
                 );
 
             case "youtube": {
                 let videoId = "";
                 try {
-                    const urlStr = source.metadata?.url || source.storagePath || "";
+                    const urlStr = source.url || source.metadata?.url || source.storagePath || "";
                     if (urlStr) {
                         const urlObj = new URL(urlStr);
                         if (urlObj.hostname.includes("youtube.com")) {
@@ -56,7 +72,7 @@ export default function SourceViewer({ source, onClose, tracker }) {
                     console.error("Invalid YouTube URL", e);
                 }
 
-                const youtubeUrl = source.metadata?.url || source.storagePath || "";
+                const youtubeUrl = source.url || source.metadata?.url || source.storagePath || "";
                 const thumbnailUrl = videoId
                     ? `https://img.youtube.com/vi/${videoId}/maxresdefault.jpg`
                     : null;

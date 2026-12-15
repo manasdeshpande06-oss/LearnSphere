@@ -1,6 +1,6 @@
 import { useEffect, useState } from "react";
 import { useParams } from "react-router-dom";
-import { getAuth } from "firebase/auth";
+import { API_BASE_URL, getAuthToken } from "../Chatpdf/api";
 import axios from "axios";
 import NoteViewer from "../components/NoteViewer";
 
@@ -14,28 +14,21 @@ const Index = () => {
     const fetchMaterial = async () => {
       try {
         setLoading(true);
-        const auth = getAuth();
-        const user = auth.currentUser;
+        const token = getAuthToken();
 
-        if (!user) {
+        if (!token) {
           setError("User not authenticated");
           setLoading(false);
           return;
         }
 
-        const token = await user.getIdToken(true);
-
         // ✅ Fetch all materials for this user
-        const res = await axios.get("http://localhost:5000/api/study/my-materials", {
+        const res = await axios.get(`${API_BASE_URL}/study/my-materials`, {
           headers: { Authorization: `Bearer ${token}` },
         });
 
-        console.log("✅ Route materialId:", materialId);
-        console.log("📦 All fetched material IDs:", res.data.map((m) => m._id));
-
-        // ✅ Match material by ID (normalize MongoDB _id)
         const material = res.data.find(
-          (m) => (m._id?.$oid || m._id?.toString?.() || m._id) === materialId
+          (m) => String(m._id || m.id) === String(materialId)
         );
 
         if (!material) {

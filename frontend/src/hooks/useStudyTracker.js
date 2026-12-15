@@ -1,9 +1,7 @@
 import { useEffect, useRef, useCallback, useState } from 'react';
-import { getAuth } from 'firebase/auth';
+import { getStoredUser } from '../context/AuthContext';
 
-const TRACKING_API = 'http://localhost:8080/api/tracking';
-
-// How often to auto-save session to backend (in ms)
+// How often to auto-save session locally (in ms)
 const AUTO_FLUSH_INTERVAL = 30_000; // 30 seconds
 
 /**
@@ -93,14 +91,13 @@ export default function useStudyTracker({ page = 'ai_studio', notebookId = null,
 
   // ─── Build payload ───
   const buildPayload = useCallback(() => {
-    const auth = getAuth();
-    const user = auth.currentUser;
+    const user = getStoredUser();
     if (!user) return null;
 
     const totalTime = inAppTime.current + externalTime.current;
 
     return {
-      userId: user.uid,
+      userId: user.id,
       notebookId,
       materialId,
       startedAt: startedAt.current.toISOString(),
@@ -115,64 +112,16 @@ export default function useStudyTracker({ page = 'ai_studio', notebookId = null,
     };
   }, [notebookId, materialId, page, calculateScore]);
 
-  // ─── Save/update session to backend (fetch-based, works mid-session) ───
-  const saveSession = useCallback(async (isFinal = false) => {
-    const payload = buildPayload();
-    if (!payload) return;
-    if (payload.totalTime < 5 && !isFinal) return; // skip very short auto-saves
-
-    try {
-      // If we already have a session ID, update it; otherwise create new
-      const url = sessionId.current
-        ? `${TRACKING_API}/session/${sessionId.current}`
-        : `${TRACKING_API}/session`;
-      const method = sessionId.current ? 'PUT' : 'POST';
-
-      const res = await fetch(url, {
-        method,
-        headers: { 'Content-Type': 'application/json' },
-        body: JSON.stringify(payload),
-        keepalive: isFinal
-      });
-
-      const data = await res.json();
-      if (data.ok && data.sessionId) {
-        sessionId.current = data.sessionId;
-      }
-      console.log(`📊 Study session ${sessionId.current ? 'updated' : 'saved'}: ${payload.totalTime}s, score: ${payload.productivityScore}`);
-    } catch (err) {
-      console.error('📊 Failed to save study session:', err);
-    }
+  // ─── Local session snapshot (persisted in-memory without legacy Node tracking API) ───
+  const saveSession = useCallback(async (_isFinal = false) => {
+    buildPayload();
   }, [buildPayload]);
 
   // ─── Final flush (page close) ───
   const flushSession = useCallback(async () => {
     if (flushed.current) return;
     flushed.current = true;
-
-    const payload = buildPayload();
-    if (!payload || payload.totalTime < 10) return;
-
-    try {
-      // Use sendBeacon for reliability on page close
-      const url = sessionId.current
-        ? `${TRACKING_API}/session/${sessionId.current}`
-        : `${TRACKING_API}/session`;
-
-      const blob = new Blob([JSON.stringify(payload)], { type: 'application/json' });
-      const sent = navigator.sendBeacon(url, blob);
-      if (!sent) {
-        await fetch(url, {
-          method: sessionId.current ? 'PUT' : 'POST',
-          headers: { 'Content-Type': 'application/json' },
-          body: JSON.stringify(payload),
-          keepalive: true
-        });
-      }
-      console.log(`📊 Study session final flush: ${payload.totalTime}s`);
-    } catch (err) {
-      console.error('📊 Failed to flush study session:', err);
-    }
+    buildPayload();
   }, [buildPayload]);
 
   // ─── Timer tick (every second) ───

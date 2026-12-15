@@ -1,6 +1,7 @@
 import React, { useState } from "react";
 import { useLocation } from "react-router-dom";
 import axios from "axios";
+import { API_BASE_URL } from "../Chatpdf/api";
 import "../style/InputForm.css";
 
 const InputForm = () => {
@@ -40,7 +41,7 @@ const InputForm = () => {
 
     try {
       const response = await axios.post(
-        "http://localhost:5000/api/study/create",
+        `${API_BASE_URL}/study/create`,
         data,
         {
           headers: {

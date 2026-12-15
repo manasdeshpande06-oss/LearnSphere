@@ -9,7 +9,7 @@ import {
   AlertCircle,
 } from "lucide-react";
 import { useCredits } from "../context/CreditsContext";
-import { getAuth } from "firebase/auth";
+import { API_BASE_URL, getAuthToken } from "../Chatpdf/api";
 import axios from "axios";
 import "../style/StudyMaterialDetail.css";
 
@@ -25,22 +25,15 @@ export default function StudyMaterialDetail() {
   const fetchMaterial = async () => {
     try {
       setIsLoading(true);
-      const auth = getAuth();
-      const user = auth.currentUser;
-      if (!user) return;
+      const token = getAuthToken();
+      if (!token) return;
 
-      const token = await user.getIdToken(true);
-
-      const res = await axios.get("http://localhost:5000/api/study/my-materials", {
+      const res = await axios.get(`${API_BASE_URL}/study/my-materials`, {
         headers: { Authorization: `Bearer ${token}` },
       });
 
-      console.log("MaterialId from URL:", materialId);
-      console.log("Fetched IDs:", res.data.map((m) => m._id));
-
-      // ✅ Normalize MongoDB ID formats
       const material = res.data.find(
-        (m) => (m._id?.$oid || m._id?.toString?.() || m._id) === materialId
+        (m) => String(m._id || m.id) === String(materialId)
       );
 
       if (!material) {

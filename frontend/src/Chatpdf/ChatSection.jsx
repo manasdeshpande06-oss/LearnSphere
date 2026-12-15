@@ -52,7 +52,13 @@ export default function ChatSection({ messages, onSendMessage, onAddSource, sele
                 className="chat-input-3"
                 disabled={!selectedNotebook}
               />
-              <button type="button" className="attachment-btn-3" title="Attach file" disabled={!selectedNotebook}>
+              <button
+                type="button"
+                className="attachment-btn-3"
+                title="Attach file or add source"
+                onClick={onAddSource}
+                disabled={!selectedNotebook}
+              >
                 <Paperclip size={20} />
               </button>
               <button type="submit" className="send-btn-3" title="Send message" disabled={!selectedNotebook || !input.trim()}>

@@ -3,21 +3,14 @@
 import { useState, useEffect } from "react";
 import { X, AlertCircle } from "lucide-react";
 import { useCredits } from "../../context/CreditsContext";
-import { getAuth } from "firebase/auth";
+import { API_BASE_URL, getAuthToken } from "../../Chatpdf/api";
 import "./CreateStudyPlanModal.css";
 import axios from "axios";
 
 export default function CreateStudyPlanModal({ isOpen, onClose, onSubmit }) {
   const { hasCreditsAvailable, deductCredit, availableCredits } = useCredits();
-  const [idToken, setIdToken] = useState(null);
-
-  // ✅ Get Firebase token on mount
-  useEffect(() => {
-    const auth = getAuth();
-    auth.currentUser?.getIdToken().then((token) => {
-      setIdToken(token);
-    });
-  }, []);
+  const [submitting, setSubmitting] = useState(false);
+  const idToken = getAuthToken();
 
   const [formData, setFormData] = useState({
     title: "",
@@ -81,8 +74,9 @@ export default function CreateStudyPlanModal({ isOpen, onClose, onSubmit }) {
     };
 
     try {
+      setSubmitting(true);
       const response = await axios.post(
-        "http://localhost:5000/api/study/create",
+        `${API_BASE_URL}/study/create`,
         data,
         {
           headers: {
@@ -90,15 +84,14 @@ export default function CreateStudyPlanModal({ isOpen, onClose, onSubmit }) {
           },
         }
       );
-      console.log("✅ Success:", response.data);
       deductCredit();
       onSubmit?.(response.data);
       handleClose();
     } catch (error) {
-      console.error(
-        "❌ Error submitting form:",
-        error.response?.data || error.message
-      );
+      const detail = error.response?.data?.detail || error.message || "Failed to create study plan.";
+      setErrors((prev) => ({ ...prev, submit: detail }));
+    } finally {
+      setSubmitting(false);
     }
   };
 
@@ -291,9 +284,11 @@ export default function CreateStudyPlanModal({ isOpen, onClose, onSubmit }) {
           <button
             type="submit"
             className="submit-btn"
-            disabled={!hasCreditsAvailable}
+            disabled={!hasCreditsAvailable || submitting}
           >
-            {hasCreditsAvailable
+            {submitting
+              ? "Generating Study Plan..."
+              : hasCreditsAvailable
               ? `Create Study Plan (${availableCredits} credits left)`
               : "No Credits Available"}
           </button>

@@ -1,0 +1,44 @@
+[build-system]
+requires = ["setuptools>=68.0"]
+build-backend = "setuptools.build_meta"
+
+[project]
+name = "learnsphere-ai"
+version = "0.1.0"
+description = "LearnSphere AI — Multi-Modal RAG & Active Recall Engine"
+readme = "README.md"
+requires-python = ">=3.11"
+dependencies = [
+    "fastapi",
+    "uvicorn[standard]",
+    "pydantic[email]>=2.10.0",
+    "pydantic-settings",
+    "python-multipart",
+    "pyjwt>=2.9.0",
+    "pwdlib[argon2]>=0.2.0",
+    "google-genai",
+    "langgraph",
+    "pymupdf",
+    "youtube-transcript-api>=1.2.0",
+    "tiktoken",
+    "qdrant-client",
+    "rank-bm25",
+    "flashrank",
+    "sqlalchemy",
+    "psycopg2-binary",
+    "langfuse",
+]
+
+[project.optional-dependencies]
+dev = [
+    "pytest",
+    "httpx",
+]
+
+[tool.setuptools.packages.find]
+include = ["app*"]
+
+[tool.pytest.ini_options]
+testpaths = ["tests"]
+pythonpath = ["."]
+

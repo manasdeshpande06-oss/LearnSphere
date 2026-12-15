@@ -1,241 +1,158 @@
-📚 LearnSphere
-An Agentic AI-Driven Learning Analytics & Productivity Platform
-🚀 Overview
-
-LearnSphere is an AI-powered, behavior-aware learning platform designed to help students study effectively, stay focused, and improve learning outcomes without relying on multiple disconnected applications.
-
-Unlike traditional learning platforms that focus only on content delivery, LearnSphere functions as a cognitive learning operating system. It continuously observes how students study, analyzes engagement and learning behavior, infers learning effectiveness, and adapts study plans using an agentic AI architecture.
-
-The platform integrates AI-assisted notes, retrieval-augmented learning (RAG), study behavior analytics, smart goal tracking, and adaptive scheduling into a single unified system.
-
-🎯 Problem Statement
-
-Despite access to abundant digital learning resources, students often struggle with:
-
-Distractions and poor focus
-
-Ineffective study strategies
-
-Unrealistic schedules and missed goals
-
-Low retention despite long study hours
-
-Dependence on multiple tools (notes, planners, timers, doubt solvers)
-
-Existing platforms address these problems in isolation. There is no system that understands how students learn, why they struggle, and how to adapt study strategies dynamically.
-
-💡 Solution
-
-LearnSphere solves this by combining:
-
-Learning behavior tracking
-
-Learning analytics
-
-Agentic AI decision-making
-
-Adaptive scheduling and feedback
-
-The system does not merely record study time — it infers learning likelihood using engagement signals, cognitive effort indicators, and recall verification.
-
-🧠 Key Concepts Used
-
-Learning Analytics
-
-Behavioral Modeling
-
-Agentic AI Systems
-
-Retrieval-Augmented Generation (RAG)
-
-Context-Aware Recommendation Systems
-
-Feature Engineering & Unsupervised Learning
-
-Reinforcement Learning (feedback-inspired)
-
-Human–Computer Interaction (HCI)
-
-Cognitive Science Principles
-
-🧩 Core Features
-1️⃣ AI-Assisted Notes & RAG-Based Learning
-
-Create structured notes from user input
-
-Chat with:
-
-PDFs
-
-YouTube videos
-
-Websites
-
-Uses Retrieval-Augmented Generation (RAG) for accurate, context-aware answers
-
-2️⃣ Study Session & Behavior Tracking
-
-Tracks:
-
-Active vs idle time
-
-Tab switching
-
-Interaction frequency
-
-Session duration
-
-Resource type (PDF, video, notes)
-
-These signals are transformed into behavioral features such as:
-
-Focus ratio
-
-Distraction rate
-
-Cognitive effort score
-
-3️⃣ Learning Inference Engine
-
-Learning is inferred probabilistically using:
-
-Engagement metrics
-
-Micro-recall checks (MCQs / short explanations)
-
-Error reduction over time
-
-Retention analysis
-
-The system does not claim certainty, but estimates learning likelihood based on evidence.
-
-4️⃣ Smart Goal Tracker
-
-Supports long-term and short-term academic goals
-
-AI-assisted goal decomposition
-
-Feasibility and risk analysis
-
-Progress tracking using multi-metric evaluation (time, focus, recall)
-
-5️⃣ Adaptive Smart Scheduler
-
-Context-aware scheduling based on:
-
-Focus history
-
-Cognitive load
-
-Deadline urgency
-
-Predicts task duration using regression models
-
-Dynamically reschedules missed or incomplete tasks
-
-Optimizes study sessions based on energy levels
-
-6️⃣ Agentic AI Architecture (Core Innovation)
-
-LearnSphere is implemented as a multi-agent AI system:
-
-Agent	Responsibility
-Observation Agent	Collects activity & interaction data
-Analysis Agent	Performs behavior analysis & clustering
-Planning Agent	Generates adaptive study plans
-Intervention Agent	Suggests actions & feedback
-Evaluation Agent	Measures outcome effectiveness
-Memory Agent	Maintains long-term learner profile
-
-This creates a closed feedback loop:
-
-Observe → Analyze → Plan → Act → Evaluate → Improve
-
-7️⃣ Unified Analytics Dashboard
-
-Displays:
-
-Focus score & trends
-
-Learning score per subject
-
-Goal health indicators
-
-Adaptive schedule
-
-AI-generated insights and recommendations
-
-🛠️ Tech Stack
-Frontend
-
-React.js
-
-Tailwind CSS
-
-Chart.js / Recharts
-
-Backend
-
-Node.js
-
-Express.js
-
-REST APIs
-
-AI / ML Layer
-
-Python
-
-LLMs (for reasoning & RAG)
-
-Vector Database (FAISS / Pinecone / Chroma)
-
-Scikit-learn (clustering, regression)
-
-Pandas & NumPy (feature engineering)
-
-Database
-
-MongoDB (users, sessions, goals, analytics)
-
-Authentication
-
-JWT-based authentication
-
-🧪 Machine Learning Techniques Used
-
-Feature Engineering
-
-K-Means / DBSCAN (behavior clustering)
-
-Logistic Regression / Decision Trees (session classification)
-
-Time-Series Trend Analysis
-
-Context-Aware Recommendation Systems
-
-Reinforcement Learning (reward-driven feedback logic)
-
-⚖️ Ethics & Privacy
-
-Explicit user consent for tracking
-
-No content surveillance
-
-Behavior analytics only (not personal data)
-
-Transparent explanations of insights
-
-LearnSphere focuses on guidance, not monitoring.
-
-📊 Expected Outcomes
-
-Improved focus and study consistency
-
-Higher retention through active recall
-
-Reduced dependency on external tools
-
-Personalized, realistic study planning
-
-Early detection of burnout and disengagement
+# LearnSphere AI
+
+**A Multi-Modal RAG & Active Recall Engine with Strict Provenance, Hybrid Search, and Refusal Guardrails.**
+
+---
+
+## Problem Statement
+
+Students studying from dense PDF lecture notes and long YouTube lectures face two recurring bottlenecks:
+1. **Unverified AI answers:** Standard LLM wrappers hallucinate or omit exact source locations when answering questions across multiple documents.
+2. **Passive reading vs. retention:** Reading summaries creates an illusion of mastery, without systematically testing recall or tracking recurring weak topics.
+
+LearnSphere AI solves both with a Python-first retrieval and assessment pipeline that enforces citation provenance on every chunk, refuses to answer when retrieved evidence is insufficient, and persists active recall quiz performance to a relational database.
+
+---
+
+## Architecture Overview
+
+```text
+React + Vite Client (frontend/)
+        │  Bearer JWT (HS256)
+        ▼
+FastAPI Backend (app/main.py)
+ ├── Auth (app/auth/security.py, app/api/auth.py)
+ │    └── PyJWT (HS256) + Argon2 password hashing (pwdlib) + Demo account endpoint
+ ├── Ingestion (app/ingestion/)
+ │    ├── PyMuPDF (fitz) ──► page-aware PDF segments ([file.pdf, p. 3])
+ │    ├── youtube-transcript-api ──► timestamped snippets ([video.yt, 04:15])
+ │    └── tiktoken (cl100k_base) ──► 400-token chunks / 60-token overlap
+ ├── Hybrid Retrieval & Reranking (app/retrieval/)
+ │    ├── Gemini Embeddings (gemini-embedding-2 via google-genai)
+ │    ├── Qdrant (filtered by user_id & optional source_id)
+ │    ├── Concurrent Dense + rank-bm25 (ThreadPoolExecutor) + RRF (k=60)
+ │    └── FlashRank Cross-Encoder Reranker (with RRF fallback)
+ ├── Guardrails, Caching & Observability
+ │    ├── Input Guardrail (app/guardrails/input_guard.py): max 1,000 chars + prompt-injection regex
+ │    ├── TTL + LRU Query Cache (app/cache/query_cache.py): 600s TTL, invalidated on ingest
+ │    └── Langfuse Tracer (app/observability/tracing.py): node spans with strict no-op fallback
+ ├── Stateful Workflows (app/workflows/)
+ │    ├── LangGraph RAG: retrieve ─► grade_relevance ─┬─► generate (verified citations)
+ │    │                                               └─► refuse (no hallucination)
+ │    └── Active Recall: Pydantic MCQ & short-answer generation + grading
+ └── Relational Persistence (app/db/)
+      └── SQLAlchemy (SQLite default / PostgreSQL via DATABASE_URL)
+          Tables: users, documents, study_sessions, quiz_attempts, weak_topics
+```
+
+---
+
+## Quickstart
+
+### 1. Local Development
+
+#### Backend (Python 3.11+)
+```bash
+# Create and activate a virtual environment (Python 3.12 recommended)
+uv venv --python python3.12 .venv
+source .venv/bin/activate
+
+# Install application + test dependencies
+uv pip install -e ".[dev]"
+
+# Configure environment variables
+cp .env.example .env
+# Add your GEMINI_API_KEY and a 32+ byte JWT_SECRET in .env
+# Optional observability: set LANGFUSE_PUBLIC_KEY, LANGFUSE_SECRET_KEY, LANGFUSE_HOST
+
+# Run the FastAPI server
+uvicorn app.main:app --reload --port 8000
+```
+
+#### Frontend (React + Vite)
+```bash
+cd frontend
+npm install
+npm run dev
+```
+
+Open `http://localhost:5173`, navigate to `/getstarted`, and click **Try Demo Account** (or register a new account).
+
+### 2. Docker Compose (FastAPI + PostgreSQL 16 + Qdrant)
+
+```bash
+cp .env.example .env
+# Set GEMINI_API_KEY and JWT_SECRET in .env
+
+docker-compose up --build
+```
+
+Services exposed:
+- **FastAPI API & Swagger Docs:** `http://localhost:8000` (`/docs`, `/health`)
+- **Qdrant Vector DB:** `http://localhost:6333`
+- **PostgreSQL 16:** `localhost:5432`
+
+---
+
+## API Endpoints
+
+All `/api/ingest/*`, `/api/query`, and `/api/recall/*` endpoints require an `Authorization: Bearer <token>` header.
+
+| Method | Endpoint | Auth | Description |
+| --- | --- | --- | --- |
+| `GET` | `/health` | Public | Health check returning `{"status": "ok", "service": "learnsphere-ai"}` |
+| `POST` | `/api/auth/register` | Public | Register user (`email`, `password >= 6`), returns Bearer JWT |
+| `POST` | `/api/auth/login` | Public | Authenticate user with Argon2 verification, returns Bearer JWT |
+| `POST` | `/api/auth/demo` | Public | One-click idempotent demo user (`demo@learnsphere.ai`) Bearer JWT |
+| `GET` | `/api/auth/me` | Bearer JWT | Return authenticated user profile |
+| `POST` | `/api/ingest/pdf` | Bearer JWT | Upload & index a PDF with page-level provenance |
+| `POST` | `/api/ingest/youtube` | Bearer JWT | Fetch & index a YouTube transcript with timestamps |
+| `GET` | `/api/ingest/documents` | Bearer JWT | List ingested PDF/YouTube documents for the current user |
+| `POST` | `/api/query` | Bearer JWT | Run LangGraph hybrid RAG with relevance grading & citations |
+| `POST` | `/api/recall/generate` | Bearer JWT | Generate structured MCQ and short-answer questions from a source |
+| `POST` | `/api/recall/grade` | Bearer JWT | Grade an answer against source text & persist `QuizAttempts` / `WeakTopics` |
+
+---
+
+## Evaluation Benchmarks
+
+The ablation harness in [evals/run_evals.py](evals/run_evals.py) indexes the deterministic 10-page technical corpus ([ml_systems_notes.pdf](evals/sample_corpus/ml_systems_notes.pdf), generated by [build_sample_pdf.py](evals/build_sample_pdf.py)) and evaluates 30 queries (24 answerable + 6 out-of-scope refusal cases) from [evals/golden_dataset.json](evals/golden_dataset.json).
+
+| Metric | Baseline (Dense Only) | Production (Hybrid + Rerank + LangGraph) |
+| --- | --- | --- |
+| Recall@5 | *Pending live run* | *Pending live run* |
+| Faithfulness | *Pending live run* | *Pending live run* |
+| Citation Accuracy | *Pending live run* | *Pending live run* |
+| Refusal Accuracy | *Pending live run* | *Pending live run* |
+| P95 Latency | *Pending live run* | *Pending live run* |
+
+Run the live Baseline vs. Production ablation comparison (requires `GEMINI_API_KEY` in `.env`):
+```bash
+python evals/run_evals.py --compare
+```
+
+Run an offline pipeline smoke check (deterministic mock embedder & LLM):
+```bash
+python evals/run_evals.py --compare --mock
+```
+
+---
+
+## Cloud Deployment (Vercel + Render/Railway + Neon + Qdrant Cloud)
+
+1. **Managed Postgres (Neon):** Create a Neon project and copy the SQLAlchemy connection string (`postgresql+psycopg2://...sslmode=require`) for `DATABASE_URL`.
+2. **Vector Store (Qdrant Cloud):** Create a free-tier Qdrant Cloud cluster and record `QDRANT_URL` and `QDRANT_API_KEY`.
+3. **Backend API (Render or Railway):**
+   - Deploy directly from [render.yaml](render.yaml) (uses [Dockerfile](Dockerfile) with `healthCheckPath: /health`).
+   - Set `GEMINI_API_KEY`, `DATABASE_URL`, `QDRANT_URL`, `QDRANT_API_KEY`, `JWT_SECRET`, and `CORS_ORIGINS=["https://your-app.vercel.app"]`.
+4. **Frontend Client (Vercel):**
+   - Import the repository in Vercel with Root Directory set to `frontend` ([vercel.json](frontend/vercel.json) handles SPA route rewrites).
+   - Set `VITE_API_URL=https://your-api.onrender.com/api`.
+
+---
+
+## Running Tests
+
+```bash
+.venv/bin/pytest -v
+```

@@ -1,6 +1,6 @@
 "use client";
 
-import { useState, useEffect } from "react";
+import { useState } from "react";
 import {
   Clock,
   Flame,
@@ -11,11 +11,8 @@ import {
   Loader2,
   BarChart3,
 } from "lucide-react";
-import { getAuth } from "firebase/auth";
 import WeeklyChart from "./WeeklyChart";
 import "./StudyAnalytics.css";
-
-const TRACKING_API = "http://localhost:8080/api/tracking";
 
 /**
  * Format seconds to human-readable time
@@ -29,53 +26,11 @@ function formatTime(seconds) {
 }
 
 export default function StudyAnalytics() {
-  const [todayStats, setTodayStats] = useState(null);
-  const [weeklyStats, setWeeklyStats] = useState(null);
-  const [streak, setStreak] = useState(null);
-  const [loading, setLoading] = useState(true);
-  const [error, setError] = useState(null);
-
-  useEffect(() => {
-    const fetchStats = async () => {
-      try {
-        const auth = getAuth();
-        const user = auth.currentUser;
-        if (!user) {
-          setLoading(false);
-          return;
-        }
-
-        const userId = user.uid;
-
-        const [todayRes, weeklyRes, streakRes] = await Promise.allSettled([
-          fetch(`${TRACKING_API}/today/${userId}`).then((r) => r.json()),
-          fetch(`${TRACKING_API}/stats/${userId}`).then((r) => r.json()),
-          fetch(`${TRACKING_API}/streak/${userId}`).then((r) => r.json()),
-        ]);
-
-        if (todayRes.status === "fulfilled" && todayRes.value.ok) {
-          setTodayStats(todayRes.value);
-        }
-        if (weeklyRes.status === "fulfilled" && weeklyRes.value.ok) {
-          setWeeklyStats(weeklyRes.value);
-        }
-        if (streakRes.status === "fulfilled" && streakRes.value.ok) {
-          setStreak(streakRes.value);
-        }
-      } catch (err) {
-        console.error("Failed to fetch study analytics:", err);
-        setError("Could not load analytics");
-      } finally {
-        setLoading(false);
-      }
-    };
-
-    fetchStats();
-
-    // Refresh every 30 seconds (matches auto-save interval)
-    const interval = setInterval(fetchStats, 30000);
-    return () => clearInterval(interval);
-  }, []);
+  const [todayStats] = useState(null);
+  const [weeklyStats] = useState(null);
+  const [streak] = useState(null);
+  const [loading] = useState(false);
+  const [error] = useState(null);
 
   // Loading state
   if (loading) {

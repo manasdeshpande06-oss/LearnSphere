@@ -1,0 +1,2 @@
+"""LearnSphere AI application package."""
+

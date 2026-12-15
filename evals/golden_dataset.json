@@ -1,0 +1,217 @@
+{
+  "version": "2.0",
+  "source_pdf": "evals/sample_corpus/ml_systems_notes.pdf",
+  "description": "30-question evaluation dataset grounded in the 10-page ml_systems_notes.pdf corpus (24 answerable across all 10 pages + 6 out-of-scope refusal cases).",
+  "cases": [
+    {
+      "id": "q01_p1_sgd_momentum",
+      "query": "What is the momentum update formula in SGD and what beta value is typically used?",
+      "expected_citation": "[ml_systems_notes.pdf, p. 1]",
+      "expected_facts": ["v_t = beta * v_t-1", "0.9"],
+      "should_refuse": false
+    },
+    {
+      "id": "q02_p1_adam_moments",
+      "query": "What default beta1, beta2, and epsilon values does Adam use for moment estimates and numerical stability?",
+      "expected_citation": "[ml_systems_notes.pdf, p. 1]",
+      "expected_facts": ["0.9", "0.999", "1e-8"],
+      "should_refuse": false
+    },
+    {
+      "id": "q03_p1_adamw_decay",
+      "query": "How does AdamW decouple weight decay from adaptive gradient scaling and what lambda range is common?",
+      "expected_citation": "[ml_systems_notes.pdf, p. 1]",
+      "expected_facts": ["lambda * theta_t", "0.01", "2000"],
+      "should_refuse": false
+    },
+    {
+      "id": "q04_p2_attention_scaling",
+      "query": "Why does Scaled Dot-Product Attention divide Q * K^T by sqrt(d_k)?",
+      "expected_citation": "[ml_systems_notes.pdf, p. 2]",
+      "expected_facts": ["sqrt(d_k)", "softmax", "vanishingly small gradients"],
+      "should_refuse": false
+    },
+    {
+      "id": "q05_p2_rope_gqa",
+      "query": "How does RoPE encode relative token offsets and how does GQA reduce KV-cache memory?",
+      "expected_citation": "[ml_systems_notes.pdf, p. 2]",
+      "expected_facts": ["n - m", "10000", "Grouped-Query Attention"],
+      "should_refuse": false
+    },
+    {
+      "id": "q06_p3_bm25_params",
+      "query": "What length normalization parameters k1 and b does BM25 use and what is it best at matching?",
+      "expected_citation": "[ml_systems_notes.pdf, p. 3]",
+      "expected_facts": ["1.5", "0.75", "acronym"],
+      "should_refuse": false
+    },
+    {
+      "id": "q07_p3_rrf_formula",
+      "query": "What formula does Reciprocal Rank Fusion (RRF) use and what is its standard smoothing constant k?",
+      "expected_citation": "[ml_systems_notes.pdf, p. 3]",
+      "expected_facts": ["1 / (k + rank", "60"],
+      "should_refuse": false
+    },
+    {
+      "id": "q08_p3_flashrank_refusal",
+      "query": "Which FlashRank cross-encoder model scores query-passage pairs jointly and what handles unsupported queries?",
+      "expected_citation": "[ml_systems_notes.pdf, p. 3]",
+      "expected_facts": ["ms-marco-MiniLM-L-12-v2", "self-attention", "refusal node"],
+      "should_refuse": false
+    },
+    {
+      "id": "q09_p4_quantization_nf4",
+      "query": "How does absmax INT8 quantization compute its scale factor and what block size does NF4 use?",
+      "expected_citation": "[ml_systems_notes.pdf, p. 4]",
+      "expected_facts": ["127 / max(|X|)", "64", "Gaussian"],
+      "should_refuse": false
+    },
+    {
+      "id": "q10_p4_lora_formula",
+      "query": "Write the LoRA forward pass formula and typical rank r values.",
+      "expected_citation": "[ml_systems_notes.pdf, p. 4]",
+      "expected_facts": ["W_0 * x + (alpha / r) * B * A * x", "99%"],
+      "should_refuse": false
+    },
+    {
+      "id": "q11_p4_qlora",
+      "query": "What techniques allow QLoRA to fine-tune a 65B model on a single 48GB GPU?",
+      "expected_citation": "[ml_systems_notes.pdf, p. 4]",
+      "expected_facts": ["double quantization", "paged optimizers", "BF16"],
+      "should_refuse": false
+    },
+    {
+      "id": "q12_p5_zero_stages",
+      "query": "What do DeepSpeed ZeRO-1, ZeRO-2, and ZeRO-3 shard respectively?",
+      "expected_citation": "[ml_systems_notes.pdf, p. 5]",
+      "expected_facts": ["optimizer states", "gradients", "AllGather"],
+      "should_refuse": false
+    },
+    {
+      "id": "q13_p5_ddp_parallelism",
+      "query": "What is the Ring AllReduce communication volume in DDP and how do Tensor and Pipeline Parallelism differ?",
+      "expected_citation": "[ml_systems_notes.pdf, p. 5]",
+      "expected_facts": ["2 * (N - 1) / N", "NVLink", "1F1B"],
+      "should_refuse": false
+    },
+    {
+      "id": "q14_p6_mrr_ndcg",
+      "query": "How do the formulas for Mean Reciprocal Rank (MRR) and DCG@K differ?",
+      "expected_citation": "[ml_systems_notes.pdf, p. 6]",
+      "expected_facts": ["1 / rank_i", "log2(i + 1)", "IDCG@K"],
+      "should_refuse": false
+    },
+    {
+      "id": "q15_p6_eval_metrics",
+      "query": "What do Recall@K, Faithfulness, Citation Accuracy, and P95 Latency measure in RAG evaluation?",
+      "expected_citation": "[ml_systems_notes.pdf, p. 6]",
+      "expected_facts": ["top K", "entailed", "95th percentile"],
+      "should_refuse": false
+    },
+    {
+      "id": "q16_p7_btree_capacity",
+      "query": "How many keys can a 3-level B+Tree with a branching factor of ~500 index and why are leaf nodes linked?",
+      "expected_citation": "[ml_systems_notes.pdf, p. 7]",
+      "expected_facts": ["100 million", "3 page reads", "range scans"],
+      "should_refuse": false
+    },
+    {
+      "id": "q17_p7_leftmost_prefix",
+      "query": "Explain the leftmost prefix rule for an index on (user_id, created_at) and what INCLUDE covering indexes enable.",
+      "expected_citation": "[ml_systems_notes.pdf, p. 7]",
+      "expected_facts": ["user_id", "created_at", "Index-Only Scans"],
+      "should_refuse": false
+    },
+    {
+      "id": "q18_p7_wal_mvcc",
+      "query": "How does Write-Ahead Logging (WAL) guarantee durability and how does MVCC benefit concurrent readers?",
+      "expected_citation": "[ml_systems_notes.pdf, p. 7]",
+      "expected_facts": ["sequentially", "ACID", "never block writers"],
+      "should_refuse": false
+    },
+    {
+      "id": "q19_p8_cap_pacelc",
+      "query": "How does Abadi's PACELC theorem extend Brewer's CAP theorem when there is no network partition?",
+      "expected_citation": "[ml_systems_notes.pdf, p. 8]",
+      "expected_facts": ["Consistency", "Availability", "Latency"],
+      "should_refuse": false
+    },
+    {
+      "id": "q20_p8_raft_dynamo",
+      "query": "What randomized election timeout and quorum formula does Raft use, and what quorum rule do Dynamo AP stores use?",
+      "expected_citation": "[ml_systems_notes.pdf, p. 8]",
+      "expected_facts": ["150ms to 300ms", "floor(N / 2) + 1", "W + R > N"],
+      "should_refuse": false
+    },
+    {
+      "id": "q21_p9_fastapi_event_loop",
+      "query": "Why must blocking synchronous SDK calls NOT be placed in FastAPI async def handlers, and how are plain def handlers executed?",
+      "expected_citation": "[ml_systems_notes.pdf, p. 9]",
+      "expected_facts": ["stalls", "AnyIO worker threadpool", "40 threads"],
+      "should_refuse": false
+    },
+    {
+      "id": "q22_p9_fastapi_depends",
+      "query": "How do Depends(...) caching and yield dependencies behave in FastAPI?",
+      "expected_citation": "[ml_systems_notes.pdf, p. 9]",
+      "expected_facts": ["request scope", "cleanup", "database sessions"],
+      "should_refuse": false
+    },
+    {
+      "id": "q23_p10_docker_multistage",
+      "query": "Why do multi-stage Docker builds save image size and why should pyproject.toml be copied before app/?",
+      "expected_citation": "[ml_systems_notes.pdf, p. 10]",
+      "expected_facts": ["1.2GB", "builder", "build cache"],
+      "should_refuse": false
+    },
+    {
+      "id": "q24_p10_docker_hardening",
+      "query": "Which environment variables and container hardening practices are recommended for production Python Docker images?",
+      "expected_citation": "[ml_systems_notes.pdf, p. 10]",
+      "expected_facts": ["PYTHONDONTWRITEBYTECODE=1", "non-root", "/health"],
+      "should_refuse": false
+    },
+    {
+      "id": "q25_refuse_helm",
+      "query": "How do Kubernetes Helm charts separate Chart.yaml metadata from values.yaml overrides?",
+      "expected_citation": null,
+      "expected_facts": [],
+      "should_refuse": true
+    },
+    {
+      "id": "q26_refuse_cricket",
+      "query": "Which team won the 2011 ICC Cricket World Cup final and at which stadium was it played?",
+      "expected_citation": null,
+      "expected_facts": [],
+      "should_refuse": true
+    },
+    {
+      "id": "q27_refuse_react_fiber",
+      "query": "How does React Fiber prioritize reconciliation lanes during concurrent rendering?",
+      "expected_citation": null,
+      "expected_facts": [],
+      "should_refuse": true
+    },
+    {
+      "id": "q28_refuse_wasm_simd",
+      "query": "What 128-bit vector lane instructions does WebAssembly SIMD (v128) support?",
+      "expected_citation": null,
+      "expected_facts": [],
+      "should_refuse": true
+    },
+    {
+      "id": "q29_refuse_graphql_relay",
+      "query": "What fields are required on the pageInfo object in the GraphQL Relay Cursor Connections specification?",
+      "expected_citation": null,
+      "expected_facts": [],
+      "should_refuse": true
+    },
+    {
+      "id": "q30_refuse_rust_nll",
+      "query": "How did non-lexical lifetimes (NLL) change the Rust borrow checker's control-flow analysis?",
+      "expected_citation": null,
+      "expected_facts": [],
+      "should_refuse": true
+    }
+  ]
+}

@@ -3,12 +3,12 @@
 import { useState, useEffect } from "react";
 import { BrainCircuit, Loader2 } from "lucide-react";
 import { useNavigate } from "react-router-dom";
-import StudyMaterialCard from "./StudyMaterialCard";
-import { getAuth } from "firebase/auth";
 import axios from "axios";
+import StudyMaterialCard from "./StudyMaterialCard";
+import { API_BASE_URL, getAuthToken } from "../../Chatpdf/api";
 import "./StudyMaterialSection.css";
 
-export default function StudyMaterialSection() {
+export default function StudyMaterialSection({ refreshKey = 0, onCreateNew }) {
   const [materials, setMaterials] = useState([]);
   const [loading, setLoading] = useState(false);
   const navigate = useNavigate();
@@ -16,26 +16,22 @@ export default function StudyMaterialSection() {
   const fetchMaterials = async () => {
     try {
       setLoading(true);
-      const auth = getAuth();
-      const user = auth.currentUser;
+      const token = getAuthToken();
 
-      if (!user) {
-        console.error("User not logged in");
+      if (!token) {
         setLoading(false);
         return;
       }
 
-      const token = await user.getIdToken(true);
-
-      const res = await axios.get("http://localhost:5000/api/study/my-materials", {
+      const res = await axios.get(`${API_BASE_URL}/study/my-materials`, {
         headers: { Authorization: `Bearer ${token}` },
       });
 
-      const formatted = res.data.map((item) => ({
-        id: item._id?.$oid || item._id,
+      const formatted = (Array.isArray(res.data) ? res.data : []).map((item) => ({
+        id: item._id || item.id,
         title: item.title,
         icon: "📚",
-        status: "Ready",
+        status: `${item.totalChapters || item.output?.courseOutline?.length || 0} chapters`,
         subject: item.subject,
         goal: item.goal,
       }));
@@ -43,6 +39,7 @@ export default function StudyMaterialSection() {
       setMaterials(formatted);
     } catch (err) {
       console.error("Error fetching study materials:", err);
+      setMaterials([]);
     } finally {
       setLoading(false);
     }
@@ -50,10 +47,20 @@ export default function StudyMaterialSection() {
 
   useEffect(() => {
     fetchMaterials();
-  }, []);
+  }, [refreshKey]);
 
-  const handleDelete = (id) => {
-    setMaterials((prev) => prev.filter((m) => m.id !== id));
+  const handleDelete = async (id) => {
+    try {
+      const token = getAuthToken();
+      if (token) {
+        await axios.delete(`${API_BASE_URL}/study/${id}`, {
+          headers: { Authorization: `Bearer ${token}` },
+        });
+      }
+      setMaterials((prev) => prev.filter((m) => m.id !== id));
+    } catch (err) {
+      console.error("Error deleting study plan:", err);
+    }
   };
 
   return (
@@ -83,7 +90,16 @@ export default function StudyMaterialSection() {
             <div className="empty-state">
               <div className="empty-icon">📄</div>
               <h3>No study materials yet</h3>
-              <p>Create your first study plan to get started!</p>
+              <p>Create your first personalized study plan to get started!</p>
+              {onCreateNew && (
+                <button
+                  className="ai-studio-btn"
+                  style={{ marginTop: "0.75rem" }}
+                  onClick={onCreateNew}
+                >
+                  + Create Study Plan
+                </button>
+              )}
             </div>
           ) : (
             materials.map((material) => (

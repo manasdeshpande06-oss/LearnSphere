@@ -5,7 +5,7 @@ import Dashboard from "./pages/Dashboard";
 import StudyMaterialDetail from "./pages/StudyMaterialDetail";
 import InputForm from "./components/InputForm";
 import { BrowserRouter, Routes, Route } from "react-router-dom";
-import { AuthProvider } from "./contexts"; // ✅ adjust if path differs
+import { AuthProvider } from "./context/AuthContext";
 import { CreditsProvider } from "./context/CreditsContext";
 import Index from "./pages/Index";
 import Home from "./components/Home";
