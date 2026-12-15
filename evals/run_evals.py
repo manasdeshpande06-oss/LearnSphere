@@ -22,7 +22,7 @@ if _REPO_ROOT not in sys.path:
 from app.config import LLMProvider, get_llm_provider, get_settings
 from app.ingestion.chunker import chunk_segments
 from app.ingestion.pdf_parser import parse_pdf
-from app.retrieval.embedder import Embedder, GeminiEmbedder
+from app.retrieval.embedder import Embedder, get_embedder
 from app.retrieval.hybrid_search import HybridSearcher, tokenize_for_bm25
 from app.retrieval.reranker import FlashRankReranker
 from app.retrieval.vector_store import QdrantVectorStore, RetrievedChunk
@@ -362,7 +362,7 @@ def _build_eval_runtime(mock: bool) -> tuple[Embedder, LLMProvider, FlashRankRer
         )
     settings = get_settings()
     return (
-        GeminiEmbedder(settings=settings),
+        get_embedder(settings=settings),
         get_llm_provider(settings),
         FlashRankReranker(),
     )

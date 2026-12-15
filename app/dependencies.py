@@ -7,7 +7,8 @@ from functools import lru_cache
 from app.cache.query_cache import QueryCache
 from app.config import LLMProvider, get_llm_provider
 from app.observability.tracing import RAGTracer
-from app.retrieval.embedder import Embedder, GeminiEmbedder
+from app.retrieval.embedder import Embedder
+from app.retrieval.embedder import get_embedder as build_embedder
 from app.retrieval.reranker import FlashRankReranker
 from app.retrieval.vector_store import QdrantVectorStore
 
@@ -20,8 +21,8 @@ def get_vector_store() -> QdrantVectorStore:
 
 @lru_cache(maxsize=1)
 def get_embedder() -> Embedder:
-    """Return cached Gemini embedder instance."""
-    return GeminiEmbedder()
+    """Return cached configured embedder instance (local FastEmbed or Gemini)."""
+    return build_embedder()
 
 
 @lru_cache(maxsize=1)

@@ -6,7 +6,7 @@ import logging
 import re
 import threading
 import time
-from collections.abc import Callable
+from collections.abc import Callable, Iterator
 from dataclasses import dataclass
 from functools import lru_cache
 from typing import Any, Protocol, TypeVar
@@ -34,6 +34,8 @@ class Settings(BaseSettings):
     llm_provider: str = Field(default="gemini")
     gemini_api_key: str = Field(default="")
     llm_model: str = Field(default="gemini-3.8-flash")
+    embedding_provider: str = Field(default="local")
+    local_embedding_model: str = Field(default="BAAI/bge-small-en-v1.5")
     embedding_model: str = Field(default="gemini-embedding-2")
     llm_input_cost_per_1m: float = Field(default=0.10, ge=0.0)
     llm_output_cost_per_1m: float = Field(default=0.40, ge=0.0)
@@ -82,10 +84,23 @@ _RETRY_IN_RE = re.compile(r"Please retry in (\d+(?:\.\d+)?)s", re.IGNORECASE)
 _RETRY_DELAY_RE = re.compile(r"['\"]retryDelay['\"]\s*:\s*['\"](\d+(?:\.\d+)?)s['\"]", re.IGNORECASE)
 
 
+def is_daily_quota_exhausted(exc: Exception) -> bool:
+    """Return True when Gemini reports a per-day quota exhaustion that retries cannot fix."""
+    text = str(exc)
+    if "PerDay" in text or "requests per day" in text.lower():
+        return True
+    match = _RETRY_DELAY_RE.search(text)
+    if match and float(match.group(1)) > 120.0:
+        return True
+    return False
+
+
 def is_retryable_genai_error(exc: Exception) -> bool:
-    """Return True for transient 5xx server errors and 429 rate-limit errors."""
+    """Return True for transient 5xx server errors and short-window 429 rate-limit errors."""
     from google.genai import errors
 
+    if is_daily_quota_exhausted(exc):
+        return False
     if isinstance(exc, errors.ServerError):
         return True
     if isinstance(exc, errors.APIError):
@@ -239,6 +254,50 @@ class GeminiLLMProvider:
             response, f"{system_prompt or ''}\n{prompt}", output_text
         )
         return output_text
+
+    def generate_text_stream(
+        self,
+        prompt: str,
+        system_prompt: str | None = None,
+    ) -> Iterator[str]:
+        """Stream plain-text token chunks progressively from Gemini."""
+        from google.genai import types
+
+        client = self._get_client()
+        config = types.GenerateContentConfig(
+            system_instruction=system_prompt,
+            temperature=0.2,
+        )
+        stream = self._execute_with_retry(
+            "Upstream streaming LLM request",
+            lambda: client.models.generate_content_stream(
+                model=self._model,
+                contents=prompt,
+                config=config,
+            ),
+        )
+        collected_parts: list[str] = []
+        last_chunk = None
+        try:
+            for chunk in stream:
+                last_chunk = chunk
+                text = getattr(chunk, "text", None) or ""
+                if text:
+                    collected_parts.append(text)
+                    yield text
+        except Exception as exc:
+            # If the stream fails before yielding any tokens on a transient error, fall back to retryable call.
+            if not collected_parts and is_retryable_genai_error(exc):
+                full_text = self.generate_text(prompt=prompt, system_prompt=system_prompt)
+                if full_text:
+                    yield full_text
+                return
+            raise LLMServiceError(f"Upstream streaming LLM request failed: {exc}") from exc
+
+        full_output = "".join(collected_parts).strip()
+        self._thread_local.last_usage = extract_response_usage(
+            last_chunk, f"{system_prompt or ''}\n{prompt}", full_output
+        )
 
     def generate_structured(
         self,

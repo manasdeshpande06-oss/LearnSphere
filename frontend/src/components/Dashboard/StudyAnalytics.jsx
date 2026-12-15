@@ -1,38 +1,46 @@
 "use client";
 
-import { useState } from "react";
+import { useEffect, useState } from "react";
+import { useNavigate } from "react-router-dom";
 import {
-  Clock,
-  Flame,
-  TrendingUp,
-  BrainCircuit,
-  BookOpen,
-  ExternalLink,
-  Loader2,
   BarChart3,
+  BrainCircuit,
+  Clock,
+  Layers,
+  Loader2,
+  MessageSquare,
+  Sparkles,
+  TrendingUp,
 } from "lucide-react";
-import WeeklyChart from "./WeeklyChart";
+import { getDashboardInsights } from "../../Chatpdf/api";
 import "./StudyAnalytics.css";
 
-/**
- * Format seconds to human-readable time
- */
-function formatTime(seconds) {
-  if (!seconds || seconds < 60) return "0m";
-  const hrs = Math.floor(seconds / 3600);
-  const mins = Math.round((seconds % 3600) / 60);
-  if (hrs > 0) return mins > 0 ? `${hrs}h ${mins}m` : `${hrs}h`;
-  return `${mins}m`;
-}
-
 export default function StudyAnalytics() {
-  const [todayStats] = useState(null);
-  const [weeklyStats] = useState(null);
-  const [streak] = useState(null);
-  const [loading] = useState(false);
-  const [error] = useState(null);
+  const navigate = useNavigate();
+  const [insights, setInsights] = useState(null);
+  const [loading, setLoading] = useState(true);
+  const [error, setError] = useState("");
 
-  // Loading state
+  useEffect(() => {
+    let active = true;
+    async function load() {
+      setLoading(true);
+      setError("");
+      try {
+        const data = await getDashboardInsights();
+        if (active) setInsights(data);
+      } catch (err) {
+        if (active) setError(err.message || "Unable to load study insights.");
+      } finally {
+        if (active) setLoading(false);
+      }
+    }
+    load();
+    return () => {
+      active = false;
+    };
+  }, []);
+
   if (loading) {
     return (
       <div className="analytics-container">
@@ -42,19 +50,13 @@ export default function StudyAnalytics() {
         </div>
         <div className="analytics-loading">
           <Loader2 size={20} className="spin" />
-          <span>Loading analytics...</span>
+          <span>Loading live study insights...</span>
         </div>
       </div>
     );
   }
 
-  // Empty state — no data yet
-  const hasAnyData =
-    todayStats?.totalTime > 0 ||
-    weeklyStats?.weekTotal?.totalTime > 0 ||
-    streak?.streak > 0;
-
-  if (!hasAnyData && !error) {
+  if (error && !insights) {
     return (
       <div className="analytics-container">
         <div className="analytics-header">
@@ -62,149 +64,146 @@ export default function StudyAnalytics() {
           <h2 className="analytics-title">Your Study Insights</h2>
         </div>
         <div className="analytics-empty">
-          <div className="empty-icon-wrapper">
-            <BrainCircuit size={32} />
-          </div>
-          <p className="empty-title">No study data yet</p>
-          <p className="empty-desc">
-            Open a notebook in AI Studio and start chatting to track your study
-            time automatically.
-          </p>
+          <p className="empty-title">Could not load insights</p>
+          <p className="empty-desc">{error}</p>
         </div>
       </div>
     );
   }
 
-  const todayTotal = todayStats?.totalTime || 0;
-  const todayScore = todayStats?.avgScore || 0;
-  const currentStreak = streak?.streak || 0;
-
-  // Break down time by page type from weekly stats
-  const weekTotal = weeklyStats?.weekTotal || {};
+  const totalSources = insights?.total_sources || 0;
+  const totalQuestions = insights?.total_questions_asked || 0;
+  const totalCards = insights?.total_cards_generated || 0;
+  const cardsDue = insights?.cards_due_today || 0;
+  const cardsMastered = insights?.cards_mastered || 0;
+  const masteryPct = insights?.mastery_pct ?? 0;
+  const accuracyPct = insights?.recall_accuracy_pct ?? 0;
+  const totalReviews = insights?.total_reviews || 0;
+  const recentActivity = Array.isArray(insights?.recent_activity) ? insights.recent_activity : [];
+  const studyTip = insights?.study_tip || "";
 
   return (
     <div className="analytics-container">
-      {/* Header */}
-      <div className="analytics-header">
-        <BarChart3 size={20} className="analytics-icon" />
-        <h2 className="analytics-title">Your Study Insights</h2>
+      <div className="analytics-header analytics-header-spread">
+        <div className="analytics-header-left">
+          <BarChart3 size={20} className="analytics-icon" />
+          <h2 className="analytics-title">Your Study Insights</h2>
+        </div>
+        {totalCards === 0 && (
+          <button
+            type="button"
+            className="insights-cta-btn"
+            onClick={() => navigate("/active-recall")}
+          >
+            <Sparkles size={14} />
+            <span>Generate Flashcards</span>
+          </button>
+        )}
       </div>
 
-      {/* Stat Cards */}
-      <div className="stat-cards">
-        <div className="stat-card stat-today">
-          <div className="stat-card-icon-wrapper stat-icon-clock">
-            <Clock size={18} />
-          </div>
-          <div className="stat-card-body">
-            <p className="stat-card-label">Today</p>
-            <p className="stat-card-value">{formatTime(todayTotal)}</p>
-            {todayStats?.sessionCount > 0 && (
-              <p className="stat-card-sub">
-                {todayStats.sessionCount} session
-                {todayStats.sessionCount !== 1 ? "s" : ""}
-              </p>
-            )}
-          </div>
-        </div>
-
-        <div className="stat-card stat-streak">
-          <div className="stat-card-icon-wrapper stat-icon-flame">
-            <Flame size={18} />
-          </div>
-          <div className="stat-card-body">
-            <p className="stat-card-label">Streak</p>
-            <p className="stat-card-value">
-              <span className="flame-emoji">🔥</span> {currentStreak} day
-              {currentStreak !== 1 ? "s" : ""}
-            </p>
-            {streak?.totalDays > 0 && (
-              <p className="stat-card-sub">
-                {streak.totalDays} days total
-              </p>
-            )}
-          </div>
-        </div>
-
+      {/* Live Stat Cards */}
+      <div className="stat-cards stat-cards-4">
         <div className="stat-card stat-score">
           <div className="stat-card-icon-wrapper stat-icon-trend">
             <TrendingUp size={18} />
           </div>
           <div className="stat-card-body">
-            <p className="stat-card-label">Score</p>
-            <p className="stat-card-value">{todayScore}/100</p>
+            <p className="stat-card-label">Mastery</p>
+            <p className="stat-card-value">{masteryPct}%</p>
+            <p className="stat-card-sub">
+              {cardsMastered} of {totalCards} mastered
+            </p>
             <div className="score-bar-mini">
-              <div
-                className="score-bar-fill"
-                style={{ width: `${todayScore}%` }}
-              />
+              <div className="score-bar-fill" style={{ width: `${masteryPct}%` }} />
             </div>
+          </div>
+        </div>
+
+        <div className="stat-card stat-today">
+          <div className="stat-card-icon-wrapper stat-icon-clock">
+            <BrainCircuit size={18} />
+          </div>
+          <div className="stat-card-body">
+            <p className="stat-card-label">Accuracy</p>
+            <p className="stat-card-value">{accuracyPct}%</p>
+            <p className="stat-card-sub">
+              {totalReviews} review{totalReviews !== 1 ? "s" : ""} logged
+            </p>
+          </div>
+        </div>
+
+        <div
+          className="stat-card stat-streak stat-card-clickable"
+          onClick={() => navigate("/active-recall")}
+          title="Open Active Recall Deck"
+        >
+          <div className="stat-card-icon-wrapper stat-icon-flame">
+            <Clock size={18} />
+          </div>
+          <div className="stat-card-body">
+            <p className="stat-card-label">Cards Due</p>
+            <p className="stat-card-value">{cardsDue}</p>
+            <p className="stat-card-sub">
+              {totalCards > 0 ? "Click to review now" : "Create deck in Active Recall"}
+            </p>
+          </div>
+        </div>
+
+        <div
+          className="stat-card stat-card-clickable"
+          onClick={() => navigate("/chat-with-pdf")}
+          title="Open AI Studio"
+        >
+          <div className="stat-card-icon-wrapper stat-icon-clock">
+            <MessageSquare size={18} />
+          </div>
+          <div className="stat-card-body">
+            <p className="stat-card-label">Questions Asked</p>
+            <p className="stat-card-value">{totalQuestions}</p>
+            <p className="stat-card-sub">
+              Across {totalSources} source{totalSources !== 1 ? "s" : ""}
+            </p>
           </div>
         </div>
       </div>
 
-      {/* Weekly Activity Chart */}
-      {weeklyStats?.daily && (
-        <div className="analytics-section">
-          <h3 className="section-title">Weekly Activity</h3>
-          <WeeklyChart daily={weeklyStats.daily} />
+      {/* Empty Flashcards CTA Banner */}
+      {totalCards === 0 && (
+        <div className="insights-cta-banner">
+          <div className="insights-cta-text">
+            <Layers size={18} className="analytics-icon" />
+            <span>
+              {studyTip ||
+                "Start spaced-repetition practice to track card mastery and retention accuracy."}
+            </span>
+          </div>
+          <button
+            type="button"
+            className="insights-cta-btn"
+            onClick={() => navigate("/active-recall")}
+          >
+            Open Active Recall →
+          </button>
         </div>
       )}
 
-      {/* Time Breakdown */}
-      <div className="analytics-section time-breakdown">
-        <h3 className="section-title">Time Breakdown</h3>
-        <div className="breakdown-items">
-          <div className="breakdown-item">
-            <div className="breakdown-icon-wrap">
-              <BrainCircuit size={16} />
-            </div>
-            <span className="breakdown-label">AI Studio</span>
-            <span className="breakdown-value">
-              {formatTime(weekTotal.inAppTime || 0)}
-            </span>
-          </div>
-          <div className="breakdown-item">
-            <div className="breakdown-icon-wrap">
-              <BookOpen size={16} />
-            </div>
-            <span className="breakdown-label">Study Materials</span>
-            <span className="breakdown-value">
-              {formatTime(todayStats?.inAppTime || 0)}
-            </span>
-          </div>
-          <div className="breakdown-item">
-            <div className="breakdown-icon-wrap">
-              <ExternalLink size={16} />
-            </div>
-            <span className="breakdown-label">External (est.)</span>
-            <span className="breakdown-value">
-              {formatTime(weekTotal.externalTime || 0)}
-            </span>
-          </div>
+      {totalCards > 0 && studyTip && (
+        <div className="insights-tip-row">
+          <Sparkles size={15} className="analytics-icon" />
+          <span>{studyTip}</span>
         </div>
-      </div>
+      )}
 
-      {/* Activity Highlights for today */}
-      {todayStats && (todayStats.messagesAsked > 0 || todayStats.sourcesOpened > 0 || todayStats.notesWritten > 0) && (
+      {/* Recent Activity */}
+      {recentActivity.length > 0 && (
         <div className="analytics-section activity-highlights">
-          <h3 className="section-title">Today's Activity</h3>
+          <h3 className="section-title">Recent Activity</h3>
           <div className="activity-badges">
-            {todayStats.messagesAsked > 0 && (
-              <div className="activity-badge">
-                💬 {todayStats.messagesAsked} questions
+            {recentActivity.map((item, idx) => (
+              <div key={idx} className="activity-badge">
+                {item.label}
               </div>
-            )}
-            {todayStats.sourcesOpened > 0 && (
-              <div className="activity-badge">
-                📂 {todayStats.sourcesOpened} sources
-              </div>
-            )}
-            {todayStats.notesWritten > 0 && (
-              <div className="activity-badge">
-                📝 {todayStats.notesWritten} notes
-              </div>
-            )}
+            ))}
           </div>
         </div>
       )}

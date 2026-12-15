@@ -94,3 +94,32 @@ def test_generate_text_raises_llm_service_error_when_retries_exhausted() -> None
 
     assert sleep_calls == [2.0, 4.0, 8.0, 16.0, 32.0]
 
+
+def test_daily_quota_exhaustion_fails_fast_without_sleeping() -> None:
+    sleep_calls: list[float] = []
+
+    class DailyQuotaModels:
+        def generate_content(self, **_kwargs):
+            raise errors.ClientError(
+                429,
+                {
+                    "message": "Embed content requests per day limit exceeded on Free Tier.",
+                    "status": "RESOURCE_EXHAUSTED",
+                    "details": [
+                        {
+                            "quotaId": "EmbedContentRequestsPerDayPerUserPerProjectPerModel-FreeTier",
+                        },
+                        {"retryDelay": "51024s"},
+                    ],
+                },
+            )
+
+    provider = GeminiLLMProvider(api_key="fake-key", model="gemini-3.8-flash")
+    provider._client = SimpleNamespace(models=DailyQuotaModels())
+
+    with patch("app.config.time.sleep", side_effect=lambda s: sleep_calls.append(s)):
+        with pytest.raises(LLMServiceError, match="per day"):
+            provider.generate_text("hello")
+
+    assert sleep_calls == []
+

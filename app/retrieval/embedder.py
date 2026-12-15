@@ -1,4 +1,4 @@
-"""Embedding abstraction and Gemini embeddings (`gemini-embedding-2`) via google-genai SDK."""
+"""Embedding abstraction, local FastEmbed (`BAAI/bge-small-en-v1.5`), and Gemini embeddings."""
 
 from __future__ import annotations
 
@@ -27,6 +27,49 @@ class Embedder(Protocol):
     def embed_query(self, text: str) -> list[float]:
         """Embed a single search query into a dense float vector."""
         ...
+
+
+class LocalFastEmbedder:
+    """Offline ONNX text embedder backed by `fastembed` (`BAAI/bge-small-en-v1.5`, 384 dims)."""
+
+    def __init__(
+        self,
+        model_name: str | None = None,
+        settings: Settings | None = None,
+    ) -> None:
+        cfg = settings or get_settings()
+        self._model_name = model_name or cfg.local_embedding_model
+        self._model = None
+        self._lock = threading.Lock()
+
+    def _get_model(self):
+        if self._model is not None:
+            return self._model
+        with self._lock:
+            if self._model is None:
+                from fastembed import TextEmbedding
+
+                self._model = TextEmbedding(model_name=self._model_name)
+        return self._model
+
+    def embed_texts(self, texts: Sequence[str]) -> list[list[float]]:
+        """Embed document texts locally using FastEmbed."""
+        if not texts:
+            return []
+        model = self._get_model()
+        with self._lock:
+            vectors = list(model.embed(list(texts)))
+        return [[float(v) for v in vec.tolist()] for vec in vectors]
+
+    def embed_query(self, text: str) -> list[float]:
+        """Embed a single search query locally using FastEmbed."""
+        model = self._get_model()
+        with self._lock:
+            if hasattr(model, "query_embed"):
+                vec = next(iter(model.query_embed(text)))
+            else:
+                vec = next(iter(model.embed([text])))
+        return [float(v) for v in vec.tolist()]
 
 
 class GeminiEmbedder:
@@ -137,3 +180,14 @@ class GeminiEmbedder:
         """Embed a single query string."""
         result = self.embed_texts([text])
         return result[0]
+
+
+def get_embedder(settings: Settings | None = None) -> Embedder:
+    """Instantiate the configured embedding provider (`local` by default, or `gemini`)."""
+    cfg = settings or get_settings()
+    provider = cfg.embedding_provider.strip().lower()
+    if provider == "local":
+        return LocalFastEmbedder(model_name=cfg.local_embedding_model, settings=cfg)
+    if provider == "gemini":
+        return GeminiEmbedder(settings=cfg)
+    raise ValueError(f"Unsupported EMBEDDING_PROVIDER: {cfg.embedding_provider!r}")

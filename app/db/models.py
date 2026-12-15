@@ -30,6 +30,9 @@ class Users(Base):
     quiz_attempts: Mapped[list[QuizAttempts]] = relationship(back_populates="user", cascade="all, delete-orphan")
     weak_topics: Mapped[list[WeakTopics]] = relationship(back_populates="user", cascade="all, delete-orphan")
     study_plans: Mapped[list[StudyPlans]] = relationship(back_populates="user", cascade="all, delete-orphan")
+    chat_messages: Mapped[list[ChatMessages]] = relationship(back_populates="user", cascade="all, delete-orphan")
+    flashcards: Mapped[list[Flashcard]] = relationship(back_populates="user", cascade="all, delete-orphan")
+    recall_attempts: Mapped[list[RecallAttempt]] = relationship(back_populates="user", cascade="all, delete-orphan")
 
 
 class Documents(Base):
@@ -135,4 +138,55 @@ class StudyPlans(Base):
     created_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), default=_utcnow, nullable=False)
 
     user: Mapped[Users] = relationship(back_populates="study_plans")
+
+
+class ChatMessages(Base):
+    """Recent Q&A conversation turns used for conversational follow-up query rewriting."""
+
+    __tablename__ = "chat_messages"
+
+    id: Mapped[int] = mapped_column(Integer, primary_key=True, index=True)
+    user_id: Mapped[int] = mapped_column(ForeignKey("users.id", ondelete="CASCADE"), nullable=False, index=True)
+    source_id: Mapped[str | None] = mapped_column(String(128), nullable=True, index=True)
+    role: Mapped[str] = mapped_column(String(32), nullable=False)  # "user" or "assistant"
+    content: Mapped[str] = mapped_column(Text, nullable=False)
+    created_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), default=_utcnow, nullable=False)
+
+    user: Mapped[Users] = relationship(back_populates="chat_messages")
+
+
+class Flashcard(Base):
+    """Spaced-repetition flashcard generated from an ingested source."""
+
+    __tablename__ = "flashcards"
+
+    id: Mapped[int] = mapped_column(Integer, primary_key=True, index=True)
+    user_id: Mapped[int] = mapped_column(ForeignKey("users.id", ondelete="CASCADE"), nullable=False, index=True)
+    source_id: Mapped[str | None] = mapped_column(String(128), nullable=True, index=True)
+    question: Mapped[str] = mapped_column(Text, nullable=False)
+    answer: Mapped[str] = mapped_column(Text, nullable=False)
+    citation: Mapped[str] = mapped_column(String(255), nullable=False)
+    ease_factor: Mapped[float] = mapped_column(Float, default=2.5, nullable=False)
+    interval_days: Mapped[int] = mapped_column(Integer, default=0, nullable=False)
+    repetitions: Mapped[int] = mapped_column(Integer, default=0, nullable=False)
+    next_review_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), default=_utcnow, nullable=False, index=True)
+    created_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), default=_utcnow, nullable=False)
+
+    user: Mapped[Users] = relationship(back_populates="flashcards")
+
+
+class RecallAttempt(Base):
+    """Individual active recall review outcome across flashcard or quiz mode."""
+
+    __tablename__ = "recall_attempts"
+
+    id: Mapped[int] = mapped_column(Integer, primary_key=True, index=True)
+    user_id: Mapped[int] = mapped_column(ForeignKey("users.id", ondelete="CASCADE"), nullable=False, index=True)
+    source_id: Mapped[str | None] = mapped_column(String(128), nullable=True, index=True)
+    mode: Mapped[str] = mapped_column(String(32), nullable=False)  # "flashcard" or "quiz"
+    is_correct: Mapped[bool] = mapped_column(Boolean, nullable=False)
+    confidence: Mapped[str] = mapped_column(String(32), nullable=False)  # "again", "hard", "good", "easy"
+    created_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), default=_utcnow, nullable=False)
+
+    user: Mapped[Users] = relationship(back_populates="recall_attempts")
 

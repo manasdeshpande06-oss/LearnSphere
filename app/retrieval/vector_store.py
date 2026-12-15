@@ -2,10 +2,14 @@
 
 from __future__ import annotations
 
+import logging
 import uuid
 from collections.abc import Sequence
+from typing import Any
 
 from pydantic import BaseModel
+
+logger = logging.getLogger(__name__)
 from qdrant_client import QdrantClient
 from qdrant_client.models import (
     Distance,
@@ -36,6 +40,7 @@ class RetrievedChunk(BaseModel):
     citation_label: str
     score: float = 0.0
     retrieval_method: str = "dense"
+    ingestion_method: str | None = None
 
 
 class QdrantVectorStore:
@@ -63,8 +68,30 @@ class QdrantVectorStore:
         else:
             self._client = QdrantClient(path=resolved_path)
 
+    def _get_collection_vector_size(self) -> int | None:
+        info = self._client.get_collection(self.collection_name)
+        vectors_cfg = getattr(getattr(info, "config", None), "params", None)
+        vectors = getattr(vectors_cfg, "vectors", None)
+        size = getattr(vectors, "size", None)
+        return int(size) if isinstance(size, int) else None
+
     def _ensure_collection(self, vector_size: int) -> None:
         if not self._client.collection_exists(self.collection_name):
+            self._client.create_collection(
+                collection_name=self.collection_name,
+                vectors_config=VectorParams(size=vector_size, distance=Distance.COSINE),
+            )
+            return
+
+        existing_size = self._get_collection_vector_size()
+        if existing_size is not None and existing_size != vector_size:
+            logger.warning(
+                "Qdrant collection %r dimension changed (%d -> %d); recreating collection to match active embedder.",
+                self.collection_name,
+                existing_size,
+                vector_size,
+            )
+            self._client.delete_collection(self.collection_name)
             self._client.create_collection(
                 collection_name=self.collection_name,
                 vectors_config=VectorParams(size=vector_size, distance=Distance.COSINE),
@@ -93,6 +120,7 @@ class QdrantVectorStore:
             citation_label=str(payload["citation_label"]),
             score=float(score),
             retrieval_method=method,
+            ingestion_method=payload.get("ingestion_method"),
         )
 
     def upsert_chunks(
@@ -122,6 +150,7 @@ class QdrantVectorStore:
                 "page_number": chunk.page_number,
                 "start_sec": chunk.start_sec,
                 "citation_label": chunk.citation_label,
+                "ingestion_method": chunk.ingestion_method,
                 "text": chunk.text,
             }
             points.append(
@@ -144,6 +173,16 @@ class QdrantVectorStore:
     ) -> list[RetrievedChunk]:
         """Run dense cosine similarity search filtered by user_id and optional source_id."""
         if not self._client.collection_exists(self.collection_name):
+            return []
+
+        existing_size = self._get_collection_vector_size()
+        if existing_size is not None and existing_size != len(query_embedding):
+            logger.warning(
+                "Skipping dense search on %r: collection dim %d != query dim %d.",
+                self.collection_name,
+                existing_size,
+                len(query_embedding),
+            )
             return []
 
         response = self._client.query_points(
@@ -189,4 +228,65 @@ class QdrantVectorStore:
         ]
         chunks.sort(key=lambda c: (c.source_id, c.chunk_index))
         return chunks
+
+    def get_representative_chunks(
+        self,
+        user_id: int,
+        source_id: str | int | None = None,
+        limit: int = 12,
+    ) -> list[dict[str, Any]]:
+        """Sample the first 3 intro chunks plus evenly spaced chunks across the source(s)."""
+        if limit <= 0 or not self._client.collection_exists(self.collection_name):
+            return []
+
+        resolved_source = str(source_id) if source_id is not None else None
+        scroll_filter = self._build_filter(user_id=user_id, source_id=resolved_source)
+
+        all_chunks: list[RetrievedChunk] = []
+        offset = None
+        while len(all_chunks) < 2000:
+            records, next_offset = self._client.scroll(
+                collection_name=self.collection_name,
+                scroll_filter=scroll_filter,
+                limit=500,
+                offset=offset,
+                with_payload=True,
+                with_vectors=False,
+            )
+            for record in records:
+                if record.payload:
+                    all_chunks.append(
+                        self._payload_to_chunk(
+                            record.payload,
+                            score=1.0,
+                            method="representative",
+                        )
+                    )
+            if next_offset is None or not records:
+                break
+            offset = next_offset
+
+        if not all_chunks:
+            return []
+
+        all_chunks.sort(key=lambda c: (c.source_id, c.chunk_index))
+        if len(all_chunks) <= limit:
+            return [chunk.model_dump() for chunk in all_chunks]
+
+        head_count = min(3, limit)
+        selected: list[RetrievedChunk] = list(all_chunks[:head_count])
+        tail = all_chunks[head_count:]
+        tail_slots = limit - head_count
+
+        if tail_slots == 1 and tail:
+            selected.append(tail[len(tail) // 2])
+        elif tail_slots > 1 and tail:
+            seen_indices: set[int] = set()
+            for slot in range(tail_slots):
+                pos = round(slot * (len(tail) - 1) / (tail_slots - 1))
+                if pos not in seen_indices:
+                    seen_indices.add(pos)
+                    selected.append(tail[pos])
+
+        return [chunk.model_dump() for chunk in selected]
 

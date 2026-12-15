@@ -5,9 +5,13 @@ from __future__ import annotations
 from types import SimpleNamespace
 from unittest.mock import patch
 
+import numpy as np
 from google.genai import errors, types
 
-from app.retrieval.embedder import GeminiEmbedder
+from app.config import Settings
+from app.ingestion.schemas import DocumentChunk
+from app.retrieval.embedder import GeminiEmbedder, LocalFastEmbedder, get_embedder
+from app.retrieval.vector_store import QdrantVectorStore
 
 
 def test_gemini_embedder_wraps_each_text_as_separate_content() -> None:
@@ -85,4 +89,54 @@ def test_gemini_embedder_retries_on_429_respecting_retry_delay() -> None:
     assert vectors == [[1.0, 2.0], [1.0, 2.0]]
     assert attempts == 2
     assert len(sleep_calls) == 1 and sleep_calls[0] >= 31.4
+
+
+def test_get_embedder_defaults_to_local_and_supports_gemini() -> None:
+    local = get_embedder(Settings(embedding_provider="local"))
+    assert isinstance(local, LocalFastEmbedder)
+
+    gemini = get_embedder(Settings(embedding_provider="gemini", gemini_api_key="test"))
+    assert isinstance(gemini, GeminiEmbedder)
+
+
+def test_local_fast_embedder_returns_384_dim_vectors() -> None:
+    class FakeTextEmbedding:
+        def embed(self, texts):
+            return [np.ones(384, dtype=np.float32) * (i + 1) for i, _ in enumerate(texts)]
+
+        def query_embed(self, _text):
+            return iter([np.ones(384, dtype=np.float32) * 0.5])
+
+    embedder = LocalFastEmbedder(model_name="BAAI/bge-small-en-v1.5")
+    embedder._model = FakeTextEmbedding()
+
+    doc_vecs = embedder.embed_texts(["chunk one", "chunk two"])
+    assert len(doc_vecs) == 2
+    assert len(doc_vecs[0]) == 384
+    assert len(embedder.embed_query("query")) == 384
+
+
+def test_qdrant_vector_store_adapts_dynamically_to_new_embedder_dimension() -> None:
+    store = QdrantVectorStore(location=":memory:", collection_name="dynamic_dim_test")
+    chunk = DocumentChunk(
+        chunk_id="c1:0",
+        source_id="s1",
+        source_name="notes.pdf",
+        source_type="pdf",
+        chunk_index=0,
+        text="Test content",
+        token_count=2,
+        page_number=1,
+    )
+
+    # First indexed with Gemini-like 3072-dim vector
+    store.upsert_chunks(1, [chunk], [[0.1] * 3072])
+    # Searching with 384-dim query before re-index degrades safely without crashing
+    assert store.search_dense(1, [0.1] * 384, top_k=5) == []
+
+    # Re-upserting with 384-dim local vector recreates collection cleanly
+    store.upsert_chunks(1, [chunk], [[0.2] * 384])
+    hits = store.search_dense(1, [0.2] * 384, top_k=5)
+    assert len(hits) == 1
+    assert hits[0].chunk_id == "c1:0"
 

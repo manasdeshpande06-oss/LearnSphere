@@ -27,6 +27,7 @@ dependencies = [
     "sqlalchemy",
     "psycopg2-binary",
     "langfuse",
+    "fastembed",
 ]
 
 [project.optional-dependencies]

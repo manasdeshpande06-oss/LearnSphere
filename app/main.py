@@ -8,7 +8,7 @@ from fastapi import FastAPI, Request, status
 from fastapi.middleware.cors import CORSMiddleware
 from fastapi.responses import JSONResponse
 
-from app.api import auth, ingest, query, recall, study
+from app.api import auth, dashboard, ingest, query, recall, study
 from app.config import get_settings
 from app.db.database import init_db
 from app.exceptions import LLMServiceError
@@ -65,6 +65,7 @@ def create_app() -> FastAPI:
     application.include_router(query.router, prefix="/api")
     application.include_router(recall.router, prefix="/api")
     application.include_router(study.router, prefix="/api")
+    application.include_router(dashboard.router, prefix="/api")
 
     @application.get("/health", tags=["health"])
     def health_check() -> dict[str, str]:

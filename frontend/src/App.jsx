@@ -11,6 +11,7 @@ import Index from "./pages/Index";
 import Home from "./components/Home";
 import { ThemeProvider } from "./context/ThemeContext";
 import ChatpdfDashboard from "./Chatpdf/ChatpdfDashboard";
+import ActiveRecallPage from "./pages/ActiveRecallPage";
 function HomePage() {
   const [scrollY, setScrollY] = useState(0)
 
@@ -51,6 +52,7 @@ function App() {
                 <Route path="/study-material/:materialId" element={<StudyMaterialDetail />} />
                 <Route path="/course/:materialId" element={<Index />} />
                 <Route path="/chat-with-pdf" element={<ChatpdfDashboard />} />
+                <Route path="/active-recall" element={<ActiveRecallPage />} />
               </Routes>
             </BrowserRouter>
           </CreditsProvider>

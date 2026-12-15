@@ -138,7 +138,7 @@ export async function queryRag(query, sourceId = null) {
 export async function queryRagStream(
   query,
   sourceId = null,
-  { onToken, onDone } = {}
+  { onStatus, onToken, onDone } = {}
 ) {
   const token = getAuthToken();
   const headers = new Headers({ "Content-Type": "application/json" });
@@ -196,7 +196,9 @@ export async function queryRagStream(
     if (!payloadStr) return;
 
     const evt = JSON.parse(payloadStr);
-    if (evt.type === "token") {
+    if (evt.type === "status") {
+      onStatus?.(evt.content || "");
+    } else if (evt.type === "token") {
       const content = evt.content || "";
       fullAnswer += content;
       onToken?.(content);
@@ -257,4 +259,34 @@ export async function gradeRecall({
       question_type: questionType,
     }),
   });
+}
+
+export async function generateFlashcards(sourceId = null, count = 5) {
+  return apiFetch("/recall/generate", {
+    method: "POST",
+    body: JSON.stringify({
+      source_id: sourceId || null,
+      count,
+      mode: "flashcards",
+    }),
+  });
+}
+
+export async function getDueFlashcards(sourceId = null, includeAll = false) {
+  const params = new URLSearchParams();
+  if (sourceId) params.set("source_id", sourceId);
+  if (includeAll) params.set("include_all", "true");
+  const qs = params.toString();
+  return apiFetch(`/recall/due${qs ? `?${qs}` : ""}`);
+}
+
+export async function reviewFlashcard(cardId, confidence) {
+  return apiFetch("/recall/review", {
+    method: "POST",
+    body: JSON.stringify({ card_id: cardId, confidence }),
+  });
+}
+
+export async function getDashboardInsights() {
+  return apiFetch("/dashboard/insights");
 }

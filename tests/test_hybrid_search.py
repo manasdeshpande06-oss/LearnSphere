@@ -165,6 +165,7 @@ def test_rag_workflow_citation_filtering_and_refusal() -> None:
     res = grounded_graph.run(query="What does RRF combine?", user_id=1)
     assert res["refused"] is False
     assert res["citations"] == ["[ml_notes.pdf, p. 3]"]
+    assert "[ml_notes.pdf, p. 3]" not in res["answer"]
 
     # Irrelevant path routes to refuse node with empty citations
     refusal_graph = RAGWorkflow(searcher, reranker, StubLLMProvider(relevant=False))

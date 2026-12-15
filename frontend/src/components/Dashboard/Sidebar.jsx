@@ -2,7 +2,7 @@
 
 import { useState } from "react"
 import { Plus, LayoutGrid, Shield, LogOut, BrainCircuit, Zap, Clock } from "lucide-react"
-import { useNavigate } from "react-router-dom"
+import { useLocation, useNavigate } from "react-router-dom"
 import { useAuth } from "../../context/AuthContext"
 import "./Sidebar.css"
 
@@ -16,6 +16,7 @@ function formatStudyTime(seconds) {
 
 export default function Sidebar({ userName, credits, totalCredits, usedCredits, onCreateNew }) {
   const navigate = useNavigate()
+  const location = useLocation()
   const { logout } = useAuth()
   const progressPercentage = (usedCredits / totalCredits) * 100
   const handleLogout = () => {
@@ -25,6 +26,7 @@ export default function Sidebar({ userName, credits, totalCredits, usedCredits, 
   const isDisabled = credits === 0
 
   const [todayTime] = useState(0);
+  const path = location.pathname;
 
   return (
     <aside className="sidebar-1">
@@ -39,15 +41,24 @@ export default function Sidebar({ userName, credits, totalCredits, usedCredits, 
 
       {/* Navigation — Dashboard first */}
       <nav className="sidebar-nav-1">
-        <div className="nav-item-1 active-1" onClick={() => navigate("/dashboard")}>
+        <div
+          className={`nav-item-1 ${path === "/dashboard" ? "active-1" : ""}`}
+          onClick={() => navigate("/dashboard")}
+        >
           <LayoutGrid size={18} />
           <span>Dashboard</span>
         </div>
-        <div className="nav-item-1" onClick={() => navigate("/chat-with-pdf")}>
+        <div
+          className={`nav-item-1 ${path === "/chat-with-pdf" ? "active-1" : ""}`}
+          onClick={() => navigate("/chat-with-pdf")}
+        >
           <BrainCircuit size={18} />
           <span>AI Studio</span>
         </div>
-        <div className="nav-item-1" onClick={() => navigate("/chat-with-pdf")}>
+        <div
+          className={`nav-item-1 ${path === "/active-recall" ? "active-1" : ""}`}
+          onClick={() => navigate("/active-recall")}
+        >
           <Shield size={18} />
           <span>Active Recall</span>
         </div>

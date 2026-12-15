@@ -1,7 +1,22 @@
 import { useState } from "react"
 import "./ChatSection.css"
-import { Send, Paperclip, Plus } from "lucide-react"
+import { Send, Paperclip, Plus, FileText } from "lucide-react"
 import SourceViewer from "./SourceViewer"
+
+function formatCitationPill(rawCitation) {
+  const trimmed = String(rawCitation || "").trim().replace(/^\[|\]$/g, "");
+  if (!trimmed) return "";
+
+  const splitIdx = trimmed.lastIndexOf(",");
+  if (splitIdx === -1) {
+    return trimmed.length > 28 ? `${trimmed.slice(0, 25)}…` : trimmed;
+  }
+
+  const rawName = trimmed.slice(0, splitIdx).trim().replace(/\.(pdf|yt)$/i, "");
+  const locator = trimmed.slice(splitIdx + 1).trim();
+  const shortName = rawName.length > 22 ? `${rawName.slice(0, 22).trimEnd()}…` : rawName;
+  return locator ? `${shortName} · ${locator}` : shortName;
+}
 
 export default function ChatSection({ messages, onSendMessage, onAddSource, selectedNotebook, activeSource, onCloseSource, tracker }) {
   const [input, setInput] = useState("")
@@ -38,55 +53,34 @@ export default function ChatSection({ messages, onSendMessage, onAddSource, sele
             {messages.map((msg) => (
               <div key={msg.id} className={`message-3 ${msg.sender}-3`}>
                 <div className={`message-content-3 message-${msg.sender}-3`}>
-                  <div>{msg.streaming && !msg.text ? "Thinking..." : msg.text}</div>
+                  {msg.streaming && !msg.text ? (
+                    <div className="stream-status-3">
+                      <span className="stream-status-dot-3" aria-hidden="true" />
+                      <span>{msg.statusText || "Searching documents..."}</span>
+                    </div>
+                  ) : (
+                    <div className="message-text-3">{msg.text}</div>
+                  )}
                   {msg.sender === "ai" && !msg.streaming && (msg.refused || msg.cacheHit || (msg.citations && msg.citations.length > 0)) && (
-                    <div
-                      style={{
-                        display: "flex",
-                        flexWrap: "wrap",
-                        gap: "6px",
-                        marginTop: "8px",
-                        fontSize: "0.75rem",
-                      }}
-                    >
+                    <div className="message-meta-row-3">
                       {msg.refused && (
-                        <span
-                          style={{
-                            padding: "2px 8px",
-                            borderRadius: "999px",
-                            background: "rgba(249, 115, 22, 0.16)",
-                            color: "#ea580c",
-                            fontWeight: 600,
-                          }}
-                        >
+                        <span className="meta-pill-3 meta-pill-refused-3">
                           Refused (Out of Scope)
                         </span>
                       )}
                       {msg.cacheHit && (
-                        <span
-                          style={{
-                            padding: "2px 8px",
-                            borderRadius: "999px",
-                            background: "rgba(16, 185, 129, 0.16)",
-                            color: "#059669",
-                            fontWeight: 600,
-                          }}
-                        >
+                        <span className="meta-pill-3 meta-pill-cached-3">
                           Cached
                         </span>
                       )}
                       {msg.citations?.map((cit, idx) => (
                         <span
                           key={idx}
-                          style={{
-                            padding: "2px 8px",
-                            borderRadius: "999px",
-                            background: "rgba(59, 130, 246, 0.14)",
-                            color: "#2563eb",
-                            fontWeight: 500,
-                          }}
+                          className="meta-pill-3 meta-pill-citation-3"
+                          title={cit}
                         >
-                          {cit}
+                          <FileText size={11} aria-hidden="true" />
+                          <span>{formatCitationPill(cit)}</span>
                         </span>
                       ))}
                     </div>

@@ -69,6 +69,7 @@ def _chunk_pdf_segments(
                     text=text,
                     token_count=len(window),
                     page_number=seg.page_number,
+                    ingestion_method=seg.ingestion_method,
                 )
             )
             idx += 1
@@ -106,6 +107,7 @@ def _chunk_youtube_segments(
                     text=text,
                     token_count=len(combined_tokens),
                     start_sec=first_seg.start_sec,
+                    ingestion_method=first_seg.ingestion_method,
                 )
             )
             idx += 1
@@ -151,6 +153,7 @@ def _chunk_youtube_segments(
                         text=text,
                         token_count=len(window),
                         start_sec=seg.start_sec,
+                        ingestion_method=seg.ingestion_method,
                     )
                 )
                 idx += 1

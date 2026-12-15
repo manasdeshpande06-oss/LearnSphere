@@ -152,6 +152,7 @@ export default function ChatpdfDashboard() {
         id: aiMessageId,
         sender: "ai",
         text: "",
+        statusText: "Searching documents...",
         citations: [],
         refused: false,
         cacheHit: false,
@@ -161,11 +162,20 @@ export default function ChatpdfDashboard() {
 
     try {
       await queryRagStream(text, activeSource?.source_id || null, {
+        onStatus: (statusText) => {
+          setMessages((prev) =>
+            prev.map((msg) =>
+              msg.id === aiMessageId && !msg.text
+                ? { ...msg, statusText: statusText || "Searching documents..." }
+                : msg
+            )
+          );
+        },
         onToken: (chunk) => {
           setMessages((prev) =>
             prev.map((msg) =>
               msg.id === aiMessageId
-                ? { ...msg, text: `${msg.text}${chunk}` }
+                ? { ...msg, text: `${msg.text}${chunk}`, statusText: "" }
                 : msg
             )
           );
@@ -179,6 +189,7 @@ export default function ChatpdfDashboard() {
                     citations: meta.citations || [],
                     refused: Boolean(meta.refused),
                     cacheHit: Boolean(meta.cache_hit),
+                    statusText: "",
                     streaming: false,
                   }
                 : msg
@@ -194,6 +205,7 @@ export default function ChatpdfDashboard() {
             ? {
                 ...msg,
                 text: err.message || "Backend not responding.",
+                statusText: "",
                 streaming: false,
               }
             : msg

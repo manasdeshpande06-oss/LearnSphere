@@ -18,6 +18,7 @@ class RawSegment(BaseModel):
     text: str = Field(..., min_length=1)
     page_number: int | None = Field(default=None, ge=1)
     start_sec: float | None = Field(default=None, ge=0.0)
+    ingestion_method: str | None = Field(default=None)
 
 
 class DocumentChunk(BaseModel):
@@ -32,6 +33,7 @@ class DocumentChunk(BaseModel):
     token_count: int = Field(..., ge=1)
     page_number: int | None = Field(default=None, ge=1)
     start_sec: float | None = Field(default=None, ge=0.0)
+    ingestion_method: str | None = Field(default=None)
 
     @model_validator(mode="after")
     def _validate_provenance(self) -> DocumentChunk:
