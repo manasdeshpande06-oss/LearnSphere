@@ -59,6 +59,9 @@ class Settings(BaseSettings):
     max_upload_mb: int = Field(default=10, ge=1)
     max_pdf_pages: int = Field(default=60, ge=1)
 
+    demo_seed_sample: bool = Field(default=True)
+    demo_ttl_hours: int = Field(default=24, ge=1)
+
     rate_limit_enabled: bool = Field(default=False)
     rate_limit_demo_per_hour: int = Field(default=5, ge=1)
     rate_limit_auth_per_hour: int = Field(default=20, ge=1)

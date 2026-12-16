@@ -3,12 +3,13 @@
 from __future__ import annotations
 
 import json
-from typing import Any
+from typing import Annotated, Any
 
 from fastapi import APIRouter, Depends, HTTPException, status
-from pydantic import BaseModel, Field
+from pydantic import BaseModel, Field, StringConstraints
 from sqlalchemy.orm import Session
 
+from app.auth.rate_limit import rate_limit_by_user
 from app.auth.security import get_current_user
 from app.config import LLMProvider
 from app.db.database import get_db
@@ -28,7 +29,9 @@ class StudyPlanCreateRequest(BaseModel):
     difficulty: str = Field(..., min_length=1, max_length=64)
     language: str = Field(..., min_length=1, max_length=64)
     learningStyle: str = Field(..., min_length=1, max_length=128)
-    keywords: list[str] = Field(default_factory=list)
+    keywords: list[Annotated[str, StringConstraints(max_length=64)]] = Field(
+        default_factory=list, max_length=10
+    )
 
 
 class FlashcardItem(BaseModel):
@@ -70,7 +73,11 @@ def _serialize_plan(plan: StudyPlans) -> dict[str, Any]:
     }
 
 
-@router.post("/create", status_code=status.HTTP_201_CREATED)
+@router.post(
+    "/create",
+    status_code=status.HTTP_201_CREATED,
+    dependencies=[Depends(rate_limit_by_user("recall_study", lambda s: s.rate_limit_recall_per_hour, 3600.0))],
+)
 def create_study_plan(
     payload: StudyPlanCreateRequest,
     current_user: Users = Depends(get_current_user),

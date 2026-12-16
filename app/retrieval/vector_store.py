@@ -15,6 +15,7 @@ from qdrant_client.models import (
     Distance,
     FieldCondition,
     Filter,
+    FilterSelector,
     MatchValue,
     PayloadSchemaType,
     PointStruct,
@@ -323,4 +324,13 @@ class QdrantVectorStore:
                     selected.append(tail[pos])
 
         return [chunk.model_dump() for chunk in selected]
+
+    def delete_user_chunks(self, user_id: int) -> None:
+        """Delete all Qdrant vectors owned by `user_id`."""
+        if not self._client.collection_exists(self.collection_name):
+            return
+        self._client.delete(
+            collection_name=self.collection_name,
+            points_selector=FilterSelector(filter=self._build_filter(user_id=user_id)),
+        )
 

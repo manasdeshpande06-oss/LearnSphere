@@ -4,14 +4,16 @@ from __future__ import annotations
 
 import asyncio
 import json
+import logging
 import re
-from typing import Annotated, Any
+from typing import Annotated, Any, Literal
 
 from fastapi import APIRouter, Depends, HTTPException, status
 from fastapi.responses import StreamingResponse
-from pydantic import BaseModel, StringConstraints
+from pydantic import BaseModel, Field, StringConstraints
 from sqlalchemy.orm import Session, sessionmaker
 
+from app.auth.rate_limit import rate_limit_by_user
 from app.auth.security import get_current_user
 from app.cache.query_cache import QueryCache
 from app.config import LLMProvider, estimate_query_cost_usd, get_settings
@@ -25,6 +27,7 @@ from app.dependencies import (
     get_tracer,
     get_vector_store,
 )
+from app.exceptions import LLMServiceError
 from app.guardrails.input_guard import validate_query_input
 from app.observability.tracing import RAGTracer
 from app.retrieval.embedder import Embedder
@@ -47,8 +50,16 @@ from app.workflows.rag_graph import (
 )
 
 router = APIRouter(tags=["query"])
+logger = logging.getLogger(__name__)
 
 _TOKEN_SPLIT_RE = re.compile(r"\S+\s*")
+
+
+class ChatTurnInput(BaseModel):
+    """Single bounded conversation turn accepted in optional `chat_history`."""
+
+    role: Literal["user", "assistant"]
+    content: str = Field(..., min_length=1, max_length=2000)
 
 
 class QueryRequest(BaseModel):
@@ -56,7 +67,7 @@ class QueryRequest(BaseModel):
 
     query: Annotated[str, StringConstraints(strip_whitespace=True, min_length=1)]
     source_id: str | None = None
-    chat_history: list[dict[str, str]] | None = None
+    chat_history: list[ChatTurnInput] | None = Field(default=None, max_length=10)
 
 
 class ChunkUsedResponse(BaseModel):
@@ -157,6 +168,7 @@ def _save_chat_turn(
         session.commit()
     except Exception:
         session.rollback()
+        logger.exception("Failed to persist chat turn for user %s", user_id)
     finally:
         session.close()
 
@@ -241,7 +253,11 @@ def _execute_rag_query(
         return response
 
 
-@router.post("/query", response_model=QueryResponse)
+@router.post(
+    "/query",
+    response_model=QueryResponse,
+    dependencies=[Depends(rate_limit_by_user("query", lambda s: s.rate_limit_query_per_min, 60.0))],
+)
 def query_rag(
     payload: QueryRequest,
     current_user: Users = Depends(get_current_user),
@@ -263,7 +279,7 @@ def query_rag(
         ) from exc
 
     chat_history = (
-        payload.chat_history
+        [{"role": t.role, "content": t.content} for t in payload.chat_history]
         if payload.chat_history is not None
         else _load_recent_chat_history(db, current_user.id, payload.source_id, limit=4)
     )
@@ -291,7 +307,10 @@ def query_rag(
     return response
 
 
-@router.post("/query/stream")
+@router.post(
+    "/query/stream",
+    dependencies=[Depends(rate_limit_by_user("query", lambda s: s.rate_limit_query_per_min, 60.0))],
+)
 async def query_rag_stream(
     payload: QueryRequest,
     current_user: Users = Depends(get_current_user),
@@ -313,7 +332,7 @@ async def query_rag_stream(
         ) from exc
 
     chat_history = (
-        payload.chat_history
+        [{"role": t.role, "content": t.content} for t in payload.chat_history]
         if payload.chat_history is not None
         else _load_recent_chat_history(db, current_user.id, payload.source_id, limit=4)
     )
@@ -699,8 +718,22 @@ async def query_rag_stream(
                         "cache_hit": False,
                     }
                 )
-        except Exception as exc:
-            yield _sse_event({"type": "error", "detail": str(exc)})
+        except LLMServiceError:
+            logger.exception("Streaming LLM service error for user %s", current_user.id)
+            yield _sse_event(
+                {
+                    "type": "error",
+                    "detail": "The AI service is busy or unavailable, please retry.",
+                }
+            )
+        except Exception:
+            logger.exception("Unhandled streaming error for user %s", current_user.id)
+            yield _sse_event(
+                {
+                    "type": "error",
+                    "detail": "An unexpected error occurred while generating the answer. Please retry.",
+                }
+            )
 
     return StreamingResponse(
         event_stream(),

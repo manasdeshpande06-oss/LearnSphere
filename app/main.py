@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+import asyncio
 import logging
 import os
 import re
@@ -18,7 +19,7 @@ from sqlalchemy import text
 
 from app.api import auth, dashboard, ingest, query, recall, study
 from app.config import Settings, get_settings
-from app.db.database import get_db, get_engine, init_db
+from app.db.database import SessionLocal, get_db, get_engine, init_db
 from app.dependencies import get_embedder, get_reranker, get_vector_store
 from app.exceptions import LLMServiceError
 
@@ -89,12 +90,33 @@ def _warmup_models(application: FastAPI) -> None:
         logger.warning("Background model warmup failed (non-fatal): %s", exc)
 
 
+def _run_demo_cleanup_once(application: FastAPI) -> None:
+    """Best-effort cleanup of expired throwaway demo accounts."""
+    try:
+        db = SessionLocal()
+        try:
+            vs_factory = application.dependency_overrides.get(get_vector_store, get_vector_store)
+            auth.cleanup_expired_demo_users(db=db, vector_store=vs_factory())
+        finally:
+            db.close()
+    except Exception as exc:
+        logger.warning("Scheduled demo cleanup error (non-fatal): %s", exc)
+
+
+async def _hourly_demo_cleanup_loop(application: FastAPI) -> None:
+    """Run expired demo account cleanup every hour while the server is running."""
+    while True:
+        await asyncio.sleep(3600)
+        await asyncio.to_thread(_run_demo_cleanup_once, application)
+
+
 @asynccontextmanager
 async def lifespan(application: FastAPI):
     """Validate production settings, initialize DB tables, and trigger background warmup."""
     settings = get_settings()
     validate_production_settings(settings)
     init_db()
+    cleanup_task: asyncio.Task | None = None
     if not os.getenv("PYTEST_CURRENT_TEST"):
         threading.Thread(
             target=_warmup_models,
@@ -102,7 +124,22 @@ async def lifespan(application: FastAPI):
             name="model-warmup",
             daemon=True,
         ).start()
-    yield
+        threading.Thread(
+            target=_run_demo_cleanup_once,
+            args=(application,),
+            name="demo-cleanup-startup",
+            daemon=True,
+        ).start()
+        cleanup_task = asyncio.create_task(_hourly_demo_cleanup_loop(application))
+    try:
+        yield
+    finally:
+        if cleanup_task is not None:
+            cleanup_task.cancel()
+            try:
+                await cleanup_task
+            except asyncio.CancelledError:
+                pass
 
 
 def create_app() -> FastAPI:

@@ -75,15 +75,17 @@ def test_register_login_and_duplicate_conflict(client: TestClient) -> None:
     assert login_bad.status_code == 401
 
 
-def test_demo_login_is_idempotent_and_grants_me_access(client: TestClient) -> None:
+def test_demo_login_creates_isolated_users_and_grants_me_access(client: TestClient) -> None:
     first = client.post("/api/auth/demo")
     assert first.status_code == 200, first.text
     first_data = first.json()
-    assert first_data["user"]["email"] == "demo@learnsphere.ai"
+    assert first_data["user"]["email"].startswith("demo-")
+    assert first_data["user"]["email"].endswith("@demo.learnsphere.ai")
 
     second = client.post("/api/auth/demo")
     assert second.status_code == 200
-    assert second.json()["user"]["id"] == first_data["user"]["id"]
+    assert second.json()["user"]["id"] != first_data["user"]["id"]
+    assert second.json()["user"]["email"] != first_data["user"]["email"]
 
     me = client.get(
         "/api/auth/me",
@@ -91,7 +93,7 @@ def test_demo_login_is_idempotent_and_grants_me_access(client: TestClient) -> No
     )
     assert me.status_code == 200
     profile = me.json()
-    assert profile["email"] == "demo@learnsphere.ai"
+    assert profile["email"] == first_data["user"]["email"]
     assert profile["is_active"] is True
 
 

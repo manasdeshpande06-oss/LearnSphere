@@ -9,6 +9,7 @@ from fastapi import APIRouter, Depends, HTTPException, Query, status
 from pydantic import BaseModel, ConfigDict, Field
 from sqlalchemy.orm import Session
 
+from app.auth.rate_limit import rate_limit_by_user
 from app.auth.security import get_current_user
 from app.config import LLMProvider
 from app.db.database import get_db
@@ -85,13 +86,17 @@ class RecallGradeRequest(BaseModel):
     """Request payload for grading a user's active recall response."""
 
     source_id: str = Field(..., min_length=1)
-    question: str = Field(..., min_length=1)
-    user_answer: str = Field(..., min_length=1)
-    expected_answer: str = Field(..., min_length=1)
+    question: str = Field(..., min_length=1, max_length=4000)
+    user_answer: str = Field(..., min_length=1, max_length=4000)
+    expected_answer: str = Field(..., min_length=1, max_length=4000)
     question_type: Literal["mcq", "short_answer"] = "short_answer"
 
 
-@router.post("/generate", response_model=RecallGenerateResponse)
+@router.post(
+    "/generate",
+    response_model=RecallGenerateResponse,
+    dependencies=[Depends(rate_limit_by_user("recall_study", lambda s: s.rate_limit_recall_per_hour, 3600.0))],
+)
 def generate_recall(
     payload: RecallGenerateRequest,
     current_user: Users = Depends(get_current_user),
@@ -199,7 +204,11 @@ def review_flashcard(
     return FlashcardOut.model_validate(card)
 
 
-@router.post("/grade", response_model=RecallGradeResult)
+@router.post(
+    "/grade",
+    response_model=RecallGradeResult,
+    dependencies=[Depends(rate_limit_by_user("recall_study", lambda s: s.rate_limit_recall_per_hour, 3600.0))],
+)
 def grade_recall(
     payload: RecallGradeRequest,
     current_user: Users = Depends(get_current_user),

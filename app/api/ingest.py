@@ -13,6 +13,7 @@ from fastapi import APIRouter, Depends, File, HTTPException, UploadFile, status
 from pydantic import BaseModel, Field
 from sqlalchemy.orm import Session
 
+from app.auth.rate_limit import rate_limit_by_user
 from app.auth.security import get_current_user
 from app.cache.query_cache import QueryCache
 from app.config import get_settings
@@ -57,7 +58,12 @@ class DocumentSummaryResponse(BaseModel):
 _UPLOAD_READ_CHUNK_BYTES = 1024 * 1024
 
 
-@router.post("/pdf", response_model=IngestResponse, status_code=status.HTTP_201_CREATED)
+@router.post(
+    "/pdf",
+    response_model=IngestResponse,
+    status_code=status.HTTP_201_CREATED,
+    dependencies=[Depends(rate_limit_by_user("ingest", lambda s: s.rate_limit_ingest_per_hour, 3600.0))],
+)
 def ingest_pdf(
     file: UploadFile = File(...),
     current_user: Users = Depends(get_current_user),
@@ -142,7 +148,12 @@ def ingest_pdf(
     )
 
 
-@router.post("/youtube", response_model=IngestResponse, status_code=status.HTTP_201_CREATED)
+@router.post(
+    "/youtube",
+    response_model=IngestResponse,
+    status_code=status.HTTP_201_CREATED,
+    dependencies=[Depends(rate_limit_by_user("ingest", lambda s: s.rate_limit_ingest_per_hour, 3600.0))],
+)
 def ingest_youtube(
     payload: YouTubeIngestRequest,
     current_user: Users = Depends(get_current_user),
