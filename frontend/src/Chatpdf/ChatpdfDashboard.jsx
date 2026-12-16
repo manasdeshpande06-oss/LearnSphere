@@ -96,6 +96,22 @@ export default function ChatpdfDashboard() {
   ]);
 
   useEffect(() => {
+    const sourceName = activeSource?.originalName || activeSource?.source_name;
+    setMessages((prev) => {
+      if (prev.length !== 1 || prev[0]?.id !== 1) return prev;
+      return [
+        {
+          id: 1,
+          sender: "ai",
+          text: sourceName
+            ? `Ready with "${sourceName}". Ask a question in chat or use the Learning Tools panel for summaries, study guides, and active recall.`
+            : "Hello! Upload a PDF or add a YouTube lecture URL to start grounded Q&A and active recall.",
+        },
+      ];
+    });
+  }, [activeSource]);
+
+  useEffect(() => {
     if (!userLoggedIn) {
       navigate("/getstarted");
     }
