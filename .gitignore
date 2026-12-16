@@ -19,6 +19,7 @@ __pycache__/
 qdrant_storage/
 evals/last_eval_report.json
 evals/chunk_ablation_report.json
+evals/last_retrieval_report.json
 
 # Node & Frontend Build
 node_modules/
