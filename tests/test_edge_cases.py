@@ -251,3 +251,54 @@ def test_refusal_guardrail_when_no_relevant_chunks(api_client: TestClient) -> No
     assert body["citations"] == []
     assert "not" in body["answer"].lower()
 
+
+def test_oversize_pdf_returns_413_and_too_many_pages_returns_400(
+    api_client: TestClient,
+    monkeypatch,
+) -> None:
+    from app.config import Settings
+
+    headers = _register_and_header(api_client, "limits_tester@learnsphere.ai")
+
+    # 1. Oversize PDF -> 413 when > max_upload_mb
+    monkeypatch.setattr(
+        "app.api.ingest.get_settings",
+        lambda: Settings(max_upload_mb=1, max_pdf_pages=60),
+    )
+    oversize_bytes = b"%PDF-1.4\n" + (b"0" * (1024 * 1024 + 64))
+    oversize_res = api_client.post(
+        "/api/ingest/pdf",
+        headers=headers,
+        files={"file": ("huge.pdf", oversize_bytes, "application/pdf")},
+    )
+    assert oversize_res.status_code == 413
+    assert "1 MB" in oversize_res.json()["detail"]
+
+    # 2. Too many pages -> 400 when > max_pdf_pages
+    monkeypatch.setattr(
+        "app.api.ingest.get_settings",
+        lambda: Settings(max_upload_mb=10, max_pdf_pages=2),
+    )
+    doc = pymupdf.open()
+    for i in range(3):
+        page = doc.new_page()
+        page.insert_text((72, 72), f"Page {i + 1} content.")
+    three_page_pdf = doc.tobytes()
+    doc.close()
+
+    too_many_pages_res = api_client.post(
+        "/api/ingest/pdf",
+        headers=headers,
+        files={"file": ("three_pages.pdf", three_page_pdf, "application/pdf")},
+    )
+    assert too_many_pages_res.status_code == 400
+    assert "3 pages" in too_many_pages_res.json()["detail"]
+
+    # 3. YouTube URL over 200 chars -> 422
+    long_yt = api_client.post(
+        "/api/ingest/youtube",
+        headers=headers,
+        json={"url": "https://www.youtube.com/watch?v=dQw4w9WgXcQ&extra=" + ("x" * 180)},
+    )
+    assert long_yt.status_code == 422
+

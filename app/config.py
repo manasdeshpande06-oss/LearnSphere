@@ -54,6 +54,9 @@ class Settings(BaseSettings):
     langfuse_secret_key: str = Field(default="")
     langfuse_host: str = Field(default="https://cloud.langfuse.com")
 
+    max_upload_mb: int = Field(default=10, ge=1)
+    max_pdf_pages: int = Field(default=60, ge=1)
+
     cors_origins: list[str] = Field(
         default=[
             "http://localhost:5173",

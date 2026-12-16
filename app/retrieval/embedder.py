@@ -52,14 +52,20 @@ class LocalFastEmbedder:
                 self._model = TextEmbedding(model_name=self._model_name)
         return self._model
 
-    def embed_texts(self, texts: Sequence[str]) -> list[list[float]]:
-        """Embed document texts locally using FastEmbed."""
+    def embed_texts(self, texts: Sequence[str], batch_size: int = 32) -> list[list[float]]:
+        """Embed document texts in bounded batches so query embeddings can interleave."""
         if not texts:
             return []
         model = self._get_model()
-        with self._lock:
-            vectors = list(model.embed(list(texts)))
-        return [[float(v) for v in vec.tolist()] for vec in vectors]
+        items = list(texts)
+        step = max(1, batch_size)
+        results: list[list[float]] = []
+        for start in range(0, len(items), step):
+            batch = items[start : start + step]
+            with self._lock:
+                vectors = list(model.embed(batch))
+            results.extend([float(v) for v in vec.tolist()] for vec in vectors)
+        return results
 
     def embed_query(self, text: str) -> list[float]:
         """Embed a single search query locally using FastEmbed."""

@@ -17,6 +17,7 @@ def parse_pdf(
     file_path: str | Path,
     source_id: str | None = None,
     source_name: str | None = None,
+    max_pages: int | None = None,
 ) -> list[RawSegment]:
     """Extract non-empty, whitespace-normalized page segments from a PDF file."""
     path = Path(file_path)
@@ -29,6 +30,10 @@ def parse_pdf(
 
     try:
         with fitz.open(str(path)) as doc:
+            if max_pages is not None and len(doc) > max_pages:
+                raise ValueError(
+                    f"PDF has {len(doc)} pages, exceeding the limit of {max_pages} pages."
+                )
             for idx, page in enumerate(doc, start=1):
                 raw_text = page.get_text("text") or ""
                 cleaned = _WHITESPACE_RE.sub(" ", raw_text).strip()
@@ -43,6 +48,8 @@ def parse_pdf(
                         page_number=idx,
                     )
                 )
+    except ValueError:
+        raise
     except Exception as exc:
         raise ValueError(f"Invalid or corrupt PDF file: {exc}") from exc
 

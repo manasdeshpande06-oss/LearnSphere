@@ -116,6 +116,31 @@ def test_local_fast_embedder_returns_384_dim_vectors() -> None:
     assert len(embedder.embed_query("query")) == 384
 
 
+def test_local_fast_embedder_batches_32_with_identical_output() -> None:
+    class DeterministicFakeTextEmbedding:
+        def __init__(self) -> None:
+            self.batch_sizes: list[int] = []
+
+        def embed(self, texts):
+            items = list(texts)
+            self.batch_sizes.append(len(items))
+            return [np.array([float(len(t)), float(sum(ord(c) for c in t))], dtype=np.float32) for t in items]
+
+    fake_model = DeterministicFakeTextEmbedding()
+    embedder = LocalFastEmbedder(model_name="BAAI/bge-small-en-v1.5")
+    embedder._model = fake_model
+
+    texts = [f"segment-{i}" for i in range(70)]
+    batched_vecs = embedder.embed_texts(texts)
+
+    expected_vecs = [
+        [float(v) for v in vec.tolist()]
+        for vec in DeterministicFakeTextEmbedding().embed(texts)
+    ]
+    assert batched_vecs == expected_vecs
+    assert fake_model.batch_sizes == [32, 32, 6]
+
+
 def test_qdrant_vector_store_adapts_dynamically_to_new_embedder_dimension() -> None:
     store = QdrantVectorStore(location=":memory:", collection_name="dynamic_dim_test")
     chunk = DocumentChunk(

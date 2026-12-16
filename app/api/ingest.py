@@ -15,6 +15,7 @@ from sqlalchemy.orm import Session
 
 from app.auth.security import get_current_user
 from app.cache.query_cache import QueryCache
+from app.config import get_settings
 from app.db.database import get_db
 from app.db.models import Documents, Users
 from app.dependencies import get_embedder, get_query_cache, get_vector_store
@@ -39,7 +40,7 @@ class IngestResponse(BaseModel):
 class YouTubeIngestRequest(BaseModel):
     """Payload for YouTube URL ingestion."""
 
-    url: str = Field(..., min_length=5)
+    url: str = Field(..., min_length=5, max_length=200)
 
 
 class DocumentSummaryResponse(BaseModel):
@@ -53,8 +54,11 @@ class DocumentSummaryResponse(BaseModel):
     created_at: datetime
 
 
+_UPLOAD_READ_CHUNK_BYTES = 1024 * 1024
+
+
 @router.post("/pdf", response_model=IngestResponse, status_code=status.HTTP_201_CREATED)
-async def ingest_pdf(
+def ingest_pdf(
     file: UploadFile = File(...),
     current_user: Users = Depends(get_current_user),
     db: Session = Depends(get_db),
@@ -70,21 +74,38 @@ async def ingest_pdf(
             detail="Only PDF files (.pdf) are supported.",
         )
 
-    raw_bytes = await file.read()
-    if not raw_bytes:
-        raise HTTPException(
-            status_code=status.HTTP_400_BAD_REQUEST,
-            detail="Uploaded PDF file is empty.",
-        )
-
+    settings = get_settings()
+    max_bytes = settings.max_upload_mb * 1024 * 1024
     source_id = uuid.uuid4().hex
     tmp_path: str | None = None
     try:
+        total_bytes = 0
         with tempfile.NamedTemporaryFile(suffix=".pdf", delete=False) as tmp:
-            tmp.write(raw_bytes)
             tmp_path = tmp.name
+            while True:
+                chunk = file.file.read(_UPLOAD_READ_CHUNK_BYTES)
+                if not chunk:
+                    break
+                total_bytes += len(chunk)
+                if total_bytes > max_bytes:
+                    raise HTTPException(
+                        status_code=status.HTTP_413_CONTENT_TOO_LARGE,
+                        detail=f"Uploaded PDF exceeds maximum size limit of {settings.max_upload_mb} MB.",
+                    )
+                tmp.write(chunk)
 
-        segments = parse_pdf(tmp_path, source_id=source_id, source_name=filename)
+        if total_bytes == 0:
+            raise HTTPException(
+                status_code=status.HTTP_400_BAD_REQUEST,
+                detail="Uploaded PDF file is empty.",
+            )
+
+        segments = parse_pdf(
+            tmp_path,
+            source_id=source_id,
+            source_name=filename,
+            max_pages=settings.max_pdf_pages,
+        )
         chunks = chunk_segments(segments)
         embeddings = embedder.embed_texts([c.text for c in chunks])
         indexed = vector_store.upsert_chunks(
