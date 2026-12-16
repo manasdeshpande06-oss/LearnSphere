@@ -18,6 +18,7 @@ const SHOW_STUDY_TRACKER_WIDGET = false;
 function mapDocsToWorkspace(docs) {
   const sources = (Array.isArray(docs) ? docs : []).map((doc) => ({
     _id: doc.source_id,
+    id: doc.source_id,
     source_id: doc.source_id,
     originalName: doc.source_name,
     type: doc.source_type,

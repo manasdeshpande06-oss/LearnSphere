@@ -52,19 +52,25 @@ export default function SourceViewer({ source, onClose, tracker }) {
 
             case "youtube": {
                 let videoId = "";
+                const rawUrl = (source.url || source.metadata?.url || source.storagePath || "").trim();
                 try {
-                    const urlStr = source.url || source.metadata?.url || source.storagePath || "";
-                    if (urlStr) {
-                        const urlObj = new URL(urlStr);
+                    if (/^[A-Za-z0-9_-]{11}$/.test(rawUrl)) {
+                        videoId = rawUrl;
+                    } else if (rawUrl) {
+                        const normalized = rawUrl.includes("://") ? rawUrl : `https://${rawUrl}`;
+                        const urlObj = new URL(normalized);
                         if (urlObj.hostname.includes("youtube.com")) {
-                            videoId = urlObj.searchParams.get("v");
-                            if (urlObj.pathname.includes("/embed/"))
-                                videoId = urlObj.pathname.split("/embed/")[1];
+                            videoId = urlObj.searchParams.get("v") || "";
+                            if (!videoId && urlObj.pathname.includes("/embed/")) {
+                                videoId = urlObj.pathname.split("/embed/")[1] || "";
+                            } else if (!videoId && urlObj.pathname.includes("/shorts/")) {
+                                videoId = urlObj.pathname.split("/shorts/")[1] || "";
+                            }
                         } else if (urlObj.hostname.includes("youtu.be")) {
                             videoId = urlObj.pathname.slice(1);
                         }
                         if (!videoId) {
-                            const match = urlStr.match(/(?:v=|\/)([\w-]{11})/);
+                            const match = normalized.match(/(?:v=|\/)([\w-]{11})/);
                             if (match) videoId = match[1];
                         }
                     }
@@ -72,7 +78,9 @@ export default function SourceViewer({ source, onClose, tracker }) {
                     console.error("Invalid YouTube URL", e);
                 }
 
-                const youtubeUrl = source.url || source.metadata?.url || source.storagePath || "";
+                const youtubeUrl = videoId
+                    ? `https://www.youtube.com/watch?v=${videoId}`
+                    : rawUrl;
                 const thumbnailUrl = videoId
                     ? `https://img.youtube.com/vi/${videoId}/maxresdefault.jpg`
                     : null;

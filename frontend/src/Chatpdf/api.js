@@ -1,4 +1,19 @@
-export const API_BASE_URL = (import.meta.env.VITE_API_URL || "http://localhost:8000/api").replace(/\/+$/, "");
+function resolveApiBaseUrl() {
+  let raw = (import.meta.env.VITE_API_URL || "http://localhost:8000/api").trim().replace(/\/+$/, "");
+  if (
+    typeof window !== "undefined" &&
+    window.location.protocol === "https:" &&
+    raw.startsWith("http://") &&
+    !raw.includes("localhost") &&
+    !raw.includes("127.0.0.1")
+  ) {
+    // Avoid 301/302 http->https redirects downgrading POST requests into GET (405).
+    raw = `https://${raw.slice("http://".length)}`;
+  }
+  return raw;
+}
+
+export const API_BASE_URL = resolveApiBaseUrl();
 export const API_ORIGIN = API_BASE_URL.replace(/\/api\/?$/, "");
 export const IS_PROD_API_MISCONFIGURED = Boolean(import.meta.env.PROD && !import.meta.env.VITE_API_URL);
 
@@ -260,6 +275,7 @@ export async function queryRagStream(
 export async function generateRecall(sourceId, numQuestions = 5) {
   return apiFetch("/recall/generate", {
     method: "POST",
+    headers: { "Content-Type": "application/json" },
     body: JSON.stringify({ source_id: sourceId, num_questions: numQuestions }),
   });
 }
@@ -273,6 +289,7 @@ export async function gradeRecall({
 }) {
   return apiFetch("/recall/grade", {
     method: "POST",
+    headers: { "Content-Type": "application/json" },
     body: JSON.stringify({
       source_id: sourceId,
       question,
@@ -286,6 +303,7 @@ export async function gradeRecall({
 export async function generateFlashcards(sourceId = null, count = 5) {
   return apiFetch("/recall/generate", {
     method: "POST",
+    headers: { "Content-Type": "application/json" },
     body: JSON.stringify({
       source_id: sourceId || null,
       count,

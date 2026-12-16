@@ -29,6 +29,9 @@ export default function RightPanel({ activeSource, selectedNotebook, onNoteSaved
   const [noteText, setNoteText] = useState("");
   const [noteSaved, setNoteSaved] = useState(false);
 
+  const activeSourceId =
+    activeSource?.source_id || activeSource?._id || activeSource?.id || null;
+
   useEffect(() => {
     setRecallQuestions([]);
     setRecallAnswers({});
@@ -36,21 +39,21 @@ export default function RightPanel({ activeSource, selectedNotebook, onNoteSaved
     setStudyGuide(null);
     setReportData(null);
     setSummaryData(null);
-  }, [activeSource?._id]);
+  }, [activeSourceId]);
 
   useEffect(() => {
-    if (!activeSource?._id) {
+    if (!activeSourceId) {
       setNoteText("");
       return;
     }
-    const saved = localStorage.getItem(`learnsphere_note_${activeSource._id}`) || "";
+    const saved = localStorage.getItem(`learnsphere_note_${activeSourceId}`) || "";
     setNoteText(saved);
-  }, [activeSource?._id]);
+  }, [activeSourceId]);
 
   const handleSaveNote = () => {
-    if (!activeSource) return alert("Select a source first!");
+    if (!activeSourceId) return alert("Select a source first!");
     if (!noteText.trim()) return;
-    localStorage.setItem(`learnsphere_note_${activeSource._id}`, noteText);
+    localStorage.setItem(`learnsphere_note_${activeSourceId}`, noteText);
     setNoteSaved(true);
     setTimeout(() => setNoteSaved(false), 2000);
     if (onNoteSaved) onNoteSaved();
@@ -58,10 +61,10 @@ export default function RightPanel({ activeSource, selectedNotebook, onNoteSaved
   };
 
   const handleGenerateRecall = async () => {
-    if (!activeSource?.source_id) return alert("Select a source first!");
+    if (!activeSourceId) return alert("Select a source first!");
     setLoading(true);
     try {
-      const data = await generateRecall(activeSource.source_id, 5);
+      const data = await generateRecall(activeSourceId, 5);
       setRecallQuestions(data.questions || []);
     } catch (err) {
       alert(err.message || "Failed to generate active recall questions.");
@@ -72,11 +75,11 @@ export default function RightPanel({ activeSource, selectedNotebook, onNoteSaved
 
   const handleGradeQuestion = async (idx, q) => {
     const userAnswer = recallAnswers[idx];
-    if (!userAnswer || !activeSource?.source_id) return;
+    if (!userAnswer || !activeSourceId) return;
     setLoading(true);
     try {
       const grade = await gradeRecall({
-        sourceId: activeSource.source_id,
+        sourceId: activeSourceId,
         question: q.question,
         userAnswer,
         expectedAnswer: q.expected_answer,
@@ -91,7 +94,7 @@ export default function RightPanel({ activeSource, selectedNotebook, onNoteSaved
   };
 
   const handleStudy = async () => {
-    if (!selectedNotebook) return alert("Select a source first!");
+    if (!selectedNotebook && !activeSourceId) return alert("Select a source first!");
     if (studyGuide) {
       setIsStudyModalOpen(true);
       return;
@@ -101,7 +104,7 @@ export default function RightPanel({ activeSource, selectedNotebook, onNoteSaved
     try {
       const data = await queryRag(
         "Create a concise structured study guide from these sources with citations.",
-        activeSource?.source_id || null
+        activeSourceId
       );
       setStudyGuide(data.answer);
       setIsStudyModalOpen(true);
@@ -114,12 +117,12 @@ export default function RightPanel({ activeSource, selectedNotebook, onNoteSaved
   };
 
   const handleReport = async () => {
-    if (!selectedNotebook) return alert("Select a source first!");
+    if (!selectedNotebook && !activeSourceId) return alert("Select a source first!");
     setLoading(true);
     try {
       const data = await queryRag(
         "Summarize the key topics and concepts covered in this material with citations.",
-        activeSource?.source_id || null
+        activeSourceId
       );
       setReportData(data.answer);
     } catch (err) {
@@ -130,7 +133,7 @@ export default function RightPanel({ activeSource, selectedNotebook, onNoteSaved
   };
 
   const handleSummary = async () => {
-    if (!selectedNotebook) return alert("Select a source first!");
+    if (!selectedNotebook && !activeSourceId) return alert("Select a source first!");
     if (summaryData) {
       setIsSummaryModalOpen(true);
       return;
@@ -140,7 +143,7 @@ export default function RightPanel({ activeSource, selectedNotebook, onNoteSaved
     try {
       const data = await queryRag(
         "Create a detailed summary of the uploaded content with inline citations.",
-        activeSource?.source_id || null
+        activeSourceId
       );
       setSummaryData(data.answer);
       setIsSummaryModalOpen(true);
@@ -260,8 +263,8 @@ export default function RightPanel({ activeSource, selectedNotebook, onNoteSaved
                   <div className="feature-content-3">
                     {!feature.content && !loading && (
                       <>
-                        <p>{activeSource ? "Ready to generate." : "Select an ingested source first."}</p>
-                        <button className="feature-btn-3" onClick={feature.action} disabled={!activeSource}>
+                        <p>{activeSourceId ? "Ready to generate." : "Select an ingested source first."}</p>
+                        <button className="feature-btn-3" onClick={feature.action} disabled={!activeSourceId}>
                           Generate
                         </button>
                       </>
@@ -294,12 +297,12 @@ export default function RightPanel({ activeSource, selectedNotebook, onNoteSaved
           </div>
           <textarea
             className="notes-textarea-3"
-            placeholder={activeSource ? "Take notes while studying..." : "Select a source to take notes"}
+            placeholder={activeSourceId ? "Take notes while studying..." : "Select a source to take notes"}
             value={noteText}
             onChange={(e) => setNoteText(e.target.value)}
-            disabled={!activeSource}
+            disabled={!activeSourceId}
           />
-          <button className="save-notes-btn-3" onClick={handleSaveNote} disabled={!activeSource || !noteText.trim()}>
+          <button className="save-notes-btn-3" onClick={handleSaveNote} disabled={!activeSourceId || !noteText.trim()}>
             Save Notes
           </button>
         </div>

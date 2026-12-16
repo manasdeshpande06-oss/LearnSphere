@@ -1,7 +1,7 @@
 "use client";
 
 import { useCallback, useEffect, useState } from "react";
-import { useNavigate } from "react-router-dom";
+import { useNavigate, useSearchParams } from "react-router-dom";
 import {
   BookOpen,
   CheckCircle2,
@@ -40,11 +40,12 @@ function formatCitationBadge(rawCitation) {
 
 export default function ActiveRecallPage() {
   const navigate = useNavigate();
+  const [searchParams] = useSearchParams();
   const { currentUser, userLoggedIn } = useAuth();
   const { usedCredits, availableCredits, totalCredits } = useCredits();
 
   const [sources, setSources] = useState([]);
-  const [selectedSourceId, setSelectedSourceId] = useState("");
+  const [selectedSourceId, setSelectedSourceId] = useState(() => searchParams.get("source") || "");
   const [cardCount, setCardCount] = useState(5);
 
   const [cards, setCards] = useState([]);
