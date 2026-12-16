@@ -1,4 +1,6 @@
-export const API_BASE_URL = import.meta.env.VITE_API_URL || "http://localhost:8000/api";
+export const API_BASE_URL = (import.meta.env.VITE_API_URL || "http://localhost:8000/api").replace(/\/+$/, "");
+export const API_ORIGIN = API_BASE_URL.replace(/\/api\/?$/, "");
+export const IS_PROD_API_MISCONFIGURED = Boolean(import.meta.env.PROD && !import.meta.env.VITE_API_URL);
 
 export const TOKEN_STORAGE_KEY = "learnsphere_token";
 export const USER_STORAGE_KEY = "learnsphere_user";
@@ -41,10 +43,20 @@ export async function apiFetch(path, options = {}, { redirectOnUnauthorized = tr
     headers.set("Content-Type", "application/json");
   }
 
-  const response = await fetch(`${API_BASE_URL}${path}`, {
-    ...options,
-    headers,
-  });
+  let response;
+  try {
+    response = await fetch(`${API_BASE_URL}${path}`, {
+      ...options,
+      headers,
+    });
+  } catch (networkErr) {
+    const err = new Error(
+      "Unable to reach the server. Please check your connection and try again."
+    );
+    err.status = 0;
+    err.cause = networkErr;
+    throw err;
+  }
 
   if (response.status === 401) {
     clearAuthSession();

@@ -13,6 +13,7 @@ const Auth = () => {
   });
   const [errors, setErrors] = useState({});
   const [loading, setLoading] = useState(false);
+  const [demoPending, setDemoPending] = useState(false);
   const navigate = useNavigate();
   const { userLoggedIn, login, register, loginDemo } = useAuth();
 
@@ -65,14 +66,14 @@ const Auth = () => {
 
   const handleDemoLogin = async () => {
     try {
-      setLoading(true);
+      setDemoPending(true);
       setErrors({});
       await loginDemo();
       navigate("/dashboard");
     } catch (error) {
       setErrors({ submit: error.message || "Demo login failed" });
     } finally {
-      setLoading(false);
+      setDemoPending(false);
     }
   };
 
@@ -149,7 +150,7 @@ const Auth = () => {
 
             {errors.submit && <span className="error-message">{errors.submit}</span>}
 
-            <button type="submit" className="submit-button" disabled={loading}>
+            <button type="submit" className="submit-button" disabled={loading || demoPending}>
               {loading ? "Processing..." : activeTab === "login" ? "Log in" : "Sign up"}
             </button>
           </form>
@@ -163,10 +164,10 @@ const Auth = () => {
               type="button"
               className="social-button demo-login-btn"
               onClick={handleDemoLogin}
-              disabled={loading}
+              disabled={loading || demoPending}
             >
               <Sparkles size={18} />
-              Try Demo Account
+              {demoPending ? "Setting up your demo workspace..." : "Try Demo Account"}
             </button>
           </div>
         </div>
