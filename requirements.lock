@@ -113,3 +113,4 @@ wrapt==2.5.2
 xxhash==4.1.0
 youtube-transcript-api==1.2.6
 zstandard==0.26.0
+psycopg[binary]

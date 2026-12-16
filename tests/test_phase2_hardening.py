@@ -191,3 +191,4 @@ def test_jwt_email_mismatch_returns_401(tmp_path) -> None:
 
     app.dependency_overrides.clear()
     engine.dispose()
+

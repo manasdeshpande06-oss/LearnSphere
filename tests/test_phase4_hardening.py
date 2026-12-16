@@ -383,3 +383,4 @@ def test_input_caps_return_422_and_stream_sanitizes_errors(phase4_env) -> None:
     assert len(error_events) == 1
     assert "SECRET_INTERNAL_STACKTRACE_TOKEN" not in error_events[0]["detail"]
     assert "busy or unavailable" in error_events[0]["detail"]
+
