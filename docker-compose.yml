@@ -47,8 +47,8 @@ services:
       JWT_ALGORITHM: ${JWT_ALGORITHM:-HS256}
       JWT_EXPIRE_MINUTES: ${JWT_EXPIRE_MINUTES:-60}
       CORS_ORIGINS: ${CORS_ORIGINS:-http://localhost:5173,http://127.0.0.1:5173}
-      MAX_UPLOAD_MB: ${MAX_UPLOAD_MB:-10}
-      MAX_PDF_PAGES: ${MAX_PDF_PAGES:-60}
+      MAX_UPLOAD_MB: ${MAX_UPLOAD_MB:-25}
+      MAX_PDF_PAGES: ${MAX_PDF_PAGES:-150}
     ports:
       - "8000:8000"
     depends_on:

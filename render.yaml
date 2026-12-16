@@ -19,9 +19,9 @@ services:
       - key: EMBEDDING_MODEL
         value: gemini-embedding-2
       - key: MAX_UPLOAD_MB
-        value: "10"
+        value: "25"
       - key: MAX_PDF_PAGES
-        value: "60"
+        value: "150"
       - key: DEMO_SEED_SAMPLE
         value: "true"
       - key: DEMO_TTL_HOURS

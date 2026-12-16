@@ -258,12 +258,16 @@ def test_oversize_pdf_returns_413_and_too_many_pages_returns_400(
 ) -> None:
     from app.config import Settings
 
+    defaults = Settings()
+    assert defaults.max_upload_mb == 25
+    assert defaults.max_pdf_pages == 150
+
     headers = _register_and_header(api_client, "limits_tester@learnsphere.ai")
 
     # 1. Oversize PDF -> 413 when > max_upload_mb
     monkeypatch.setattr(
         "app.api.ingest.get_settings",
-        lambda: Settings(max_upload_mb=1, max_pdf_pages=60),
+        lambda: Settings(max_upload_mb=1, max_pdf_pages=150),
     )
     oversize_bytes = b"%PDF-1.4\n" + (b"0" * (1024 * 1024 + 64))
     oversize_res = api_client.post(
@@ -277,7 +281,7 @@ def test_oversize_pdf_returns_413_and_too_many_pages_returns_400(
     # 2. Too many pages -> 400 when > max_pdf_pages
     monkeypatch.setattr(
         "app.api.ingest.get_settings",
-        lambda: Settings(max_upload_mb=10, max_pdf_pages=2),
+        lambda: Settings(max_upload_mb=25, max_pdf_pages=2),
     )
     doc = pymupdf.open()
     for i in range(3):

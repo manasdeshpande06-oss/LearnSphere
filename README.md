@@ -106,7 +106,7 @@ All `/api/ingest/*`, `/api/query`, and `/api/recall/*` endpoints require an `Aut
 | `POST` | `/api/auth/login` | Public | Authenticate user with Argon2 verification, returns Bearer JWT |
 | `POST` | `/api/auth/demo` | Public | Provision an isolated demo session Bearer JWT |
 | `GET` | `/api/auth/me` | Bearer JWT | Return authenticated user profile |
-| `POST` | `/api/ingest/pdf` | Bearer JWT | Upload & index a PDF (`MAX_UPLOAD_MB=10`, `MAX_PDF_PAGES=60`) |
+| `POST` | `/api/ingest/pdf` | Bearer JWT | Upload & index a PDF (`MAX_UPLOAD_MB=25`, `MAX_PDF_PAGES=150`) |
 | `POST` | `/api/ingest/youtube` | Bearer JWT | Fetch & index a YouTube transcript (captions or Gemini video fallback) |
 | `GET` | `/api/ingest/documents` | Bearer JWT | List ingested PDF/YouTube documents for the current user |
 | `POST` | `/api/query` | Bearer JWT | Run Adaptive Hybrid RAG with relevance grading & citations |
@@ -176,7 +176,7 @@ When `APP_ENV=production` is set, the backend enforces strict startup guards and
 3. **Backend API (Render or Railway):**
    - Deploy directly from [render.yaml](render.yaml) (multi-stage [Dockerfile](Dockerfile) pre-bakes `BAAI/bge-small-en-v1.5`, FlashRank, and `cl100k_base`; `healthCheckPath: /health`).
    - Required production env vars: `APP_ENV=production`, `EMBEDDING_PROVIDER=local`, `GEMINI_API_KEY`, `DATABASE_URL`, `QDRANT_URL`, `QDRANT_API_KEY`, `JWT_SECRET` (32+ chars), and `CORS_ORIGINS=https://your-app.vercel.app` (comma-separated or JSON array).
-   - Optional limits & demo settings: `MAX_UPLOAD_MB=10`, `MAX_PDF_PAGES=60`, `DEMO_SEED_SAMPLE=true`, `DEMO_TTL_HOURS=24`, `RATE_LIMIT_ENABLED=true`.
+   - Optional limits & demo settings: `MAX_UPLOAD_MB=25`, `MAX_PDF_PAGES=150`, `DEMO_SEED_SAMPLE=true`, `DEMO_TTL_HOURS=24`, `RATE_LIMIT_ENABLED=true`.
 4. **Frontend Client (Vercel):**
    - Import the repository in Vercel with Root Directory set to `frontend` ([vercel.json](frontend/vercel.json) handles SPA route rewrites).
    - Set `VITE_API_URL=https://your-api.onrender.com/api` (documented in [frontend/.env.example](frontend/.env.example)).

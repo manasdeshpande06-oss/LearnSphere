@@ -56,8 +56,8 @@ class Settings(BaseSettings):
     langfuse_secret_key: str = Field(default="")
     langfuse_host: str = Field(default="https://cloud.langfuse.com")
 
-    max_upload_mb: int = Field(default=10, ge=1)
-    max_pdf_pages: int = Field(default=60, ge=1)
+    max_upload_mb: int = Field(default=25, ge=1)
+    max_pdf_pages: int = Field(default=150, ge=1)
 
     demo_seed_sample: bool = Field(default=True)
     demo_ttl_hours: int = Field(default=24, ge=1)
