@@ -78,5 +78,10 @@ def get_current_user(
     user = db.query(Users).filter(Users.id == user_id).first()
     if user is None or not user.is_active:
         raise unauthorized
+
+    token_email = payload.get("email")
+    if token_email is not None and str(token_email).strip().lower() != user.email.lower():
+        raise unauthorized
+
     return user
 

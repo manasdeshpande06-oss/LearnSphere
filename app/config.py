@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+import json
 import logging
 import re
 import threading
@@ -9,10 +10,10 @@ import time
 from collections.abc import Callable, Iterator
 from dataclasses import dataclass
 from functools import lru_cache
-from typing import Any, Protocol, TypeVar
+from typing import Annotated, Any, Protocol, TypeVar
 
-from pydantic import BaseModel, Field
-from pydantic_settings import BaseSettings, SettingsConfigDict
+from pydantic import BaseModel, Field, field_validator
+from pydantic_settings import BaseSettings, NoDecode, SettingsConfigDict
 
 from app.exceptions import LLMServiceError
 
@@ -32,6 +33,7 @@ class Settings(BaseSettings):
     )
 
     llm_provider: str = Field(default="gemini")
+    app_env: str = Field(default="development")
     gemini_api_key: str = Field(default="")
     llm_model: str = Field(default="gemini-3.8-flash")
     embedding_provider: str = Field(default="local")
@@ -57,13 +59,45 @@ class Settings(BaseSettings):
     max_upload_mb: int = Field(default=10, ge=1)
     max_pdf_pages: int = Field(default=60, ge=1)
 
-    cors_origins: list[str] = Field(
+    rate_limit_enabled: bool = Field(default=False)
+    rate_limit_demo_per_hour: int = Field(default=5, ge=1)
+    rate_limit_auth_per_hour: int = Field(default=20, ge=1)
+    rate_limit_query_per_min: int = Field(default=30, ge=1)
+    rate_limit_ingest_per_hour: int = Field(default=10, ge=1)
+    rate_limit_recall_per_hour: int = Field(default=20, ge=1)
+
+    cors_origins: Annotated[list[str], NoDecode] = Field(
         default=[
             "http://localhost:5173",
             "http://127.0.0.1:5173",
             "http://localhost:3000",
         ]
     )
+
+    @field_validator("cors_origins", mode="before")
+    @classmethod
+    def _parse_cors_origins(cls, value: Any) -> list[str]:
+        if value is None:
+            return []
+        if isinstance(value, str):
+            raw = value.strip()
+            if not raw:
+                return []
+            if raw.startswith("["):
+                try:
+                    parsed = json.loads(raw)
+                    if isinstance(parsed, list):
+                        return [
+                            str(item).strip().rstrip("/")
+                            for item in parsed
+                            if str(item).strip()
+                        ]
+                except json.JSONDecodeError:
+                    pass
+            return [item.strip().rstrip("/") for item in raw.split(",") if item.strip()]
+        if isinstance(value, (list, tuple, set)):
+            return [str(item).strip().rstrip("/") for item in value if str(item).strip()]
+        raise ValueError("CORS_ORIGINS must be a JSON array or comma-separated list of URLs.")
 
 
 class LLMProvider(Protocol):

@@ -16,6 +16,7 @@ from qdrant_client.models import (
     FieldCondition,
     Filter,
     MatchValue,
+    PayloadSchemaType,
     PointStruct,
     VectorParams,
 )
@@ -54,12 +55,15 @@ class QdrantVectorStore:
         collection_name: str | None = None,
         location: str | None = None,
         settings: Settings | None = None,
+        app_env: str | None = None,
     ) -> None:
         cfg = settings or get_settings()
         self.collection_name = collection_name or cfg.qdrant_collection
+        self._app_env = (app_env if app_env is not None else cfg.app_env).strip().lower()
         resolved_url = url if url is not None else cfg.qdrant_url
         resolved_api_key = api_key if api_key is not None else cfg.qdrant_api_key
         resolved_path = path if path is not None else cfg.qdrant_path
+        self._is_remote = bool(location is None and resolved_url)
 
         if location is not None:
             self._client = QdrantClient(location=location)
@@ -67,6 +71,28 @@ class QdrantVectorStore:
             self._client = QdrantClient(url=resolved_url, api_key=resolved_api_key or None)
         else:
             self._client = QdrantClient(path=resolved_path)
+
+    def _create_payload_indexes(self) -> None:
+        """Create Qdrant payload indexes for user_id and source_id on remote/cloud Qdrant."""
+        if not self._is_remote:
+            return
+        for field_name, field_schema in (
+            ("user_id", PayloadSchemaType.INTEGER),
+            ("source_id", PayloadSchemaType.KEYWORD),
+        ):
+            try:
+                self._client.create_payload_index(
+                    collection_name=self.collection_name,
+                    field_name=field_name,
+                    field_schema=field_schema,
+                )
+            except Exception as exc:
+                logger.warning(
+                    "Could not create Qdrant payload index %r on %r: %s",
+                    field_name,
+                    self.collection_name,
+                    exc,
+                )
 
     def _get_collection_vector_size(self) -> int | None:
         info = self._client.get_collection(self.collection_name)
@@ -81,10 +107,17 @@ class QdrantVectorStore:
                 collection_name=self.collection_name,
                 vectors_config=VectorParams(size=vector_size, distance=Distance.COSINE),
             )
+            self._create_payload_indexes()
             return
 
         existing_size = self._get_collection_vector_size()
         if existing_size is not None and existing_size != vector_size:
+            if self._app_env == "production":
+                raise RuntimeError(
+                    f"Qdrant collection {self.collection_name!r} vector dimension mismatch "
+                    f"(existing={existing_size}, new={vector_size}). Refusing to delete collection "
+                    "in production; use a matching collection or recreate it intentionally."
+                )
             logger.warning(
                 "Qdrant collection %r dimension changed (%d -> %d); recreating collection to match active embedder.",
                 self.collection_name,
@@ -96,6 +129,7 @@ class QdrantVectorStore:
                 collection_name=self.collection_name,
                 vectors_config=VectorParams(size=vector_size, distance=Distance.COSINE),
             )
+            self._create_payload_indexes()
 
     @staticmethod
     def _build_filter(user_id: int, source_id: str | None = None) -> Filter:
