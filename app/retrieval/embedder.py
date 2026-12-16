@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+import os
 import threading
 import time
 from collections.abc import Sequence
@@ -49,7 +50,8 @@ class LocalFastEmbedder:
             if self._model is None:
                 from fastembed import TextEmbedding
 
-                self._model = TextEmbedding(model_name=self._model_name)
+                cache_dir = os.getenv("FASTEMBED_CACHE_PATH") or None
+                self._model = TextEmbedding(model_name=self._model_name, cache_dir=cache_dir)
         return self._model
 
     def embed_texts(self, texts: Sequence[str], batch_size: int = 32) -> list[list[float]]:

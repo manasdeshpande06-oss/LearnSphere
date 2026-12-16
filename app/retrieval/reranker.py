@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 import logging
+import os
 from collections.abc import Sequence
 
 from app.retrieval.vector_store import RetrievedChunk
@@ -35,8 +36,9 @@ class FlashRankReranker:
             from flashrank import Ranker
 
             kwargs = {"model_name": self._model_name}
-            if self._cache_dir is not None:
-                kwargs["cache_dir"] = self._cache_dir
+            resolved_cache_dir = self._cache_dir or os.getenv("FLASHRANK_CACHE_DIR")
+            if resolved_cache_dir:
+                kwargs["cache_dir"] = resolved_cache_dir
             self._ranker = Ranker(**kwargs)
             return self._ranker
         except Exception as exc:

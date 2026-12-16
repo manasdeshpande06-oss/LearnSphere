@@ -34,15 +34,21 @@ services:
       - path: .env
         required: false
     environment:
+      APP_ENV: ${APP_ENV:-development}
       DATABASE_URL: postgresql+psycopg2://${POSTGRES_USER:-learnsphere}:${POSTGRES_PASSWORD:-learnsphere}@postgres:5432/${POSTGRES_DB:-learnsphere}
       QDRANT_URL: http://qdrant:6333
       LLM_PROVIDER: ${LLM_PROVIDER:-gemini}
       GEMINI_API_KEY: ${GEMINI_API_KEY:-}
       LLM_MODEL: ${LLM_MODEL:-gemini-3.8-flash}
+      EMBEDDING_PROVIDER: ${EMBEDDING_PROVIDER:-local}
+      LOCAL_EMBEDDING_MODEL: ${LOCAL_EMBEDDING_MODEL:-BAAI/bge-small-en-v1.5}
       EMBEDDING_MODEL: ${EMBEDDING_MODEL:-gemini-embedding-2}
       JWT_SECRET: ${JWT_SECRET:-change-me-use-a-32-byte-secret-key}
       JWT_ALGORITHM: ${JWT_ALGORITHM:-HS256}
       JWT_EXPIRE_MINUTES: ${JWT_EXPIRE_MINUTES:-60}
+      CORS_ORIGINS: ${CORS_ORIGINS:-http://localhost:5173,http://127.0.0.1:5173}
+      MAX_UPLOAD_MB: ${MAX_UPLOAD_MB:-10}
+      MAX_PDF_PAGES: ${MAX_PDF_PAGES:-60}
     ports:
       - "8000:8000"
     depends_on:
@@ -54,4 +60,3 @@ services:
 volumes:
   postgres_data:
   qdrant_data:
-
