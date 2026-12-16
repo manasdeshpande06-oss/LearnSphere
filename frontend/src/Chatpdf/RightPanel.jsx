@@ -94,7 +94,7 @@ export default function RightPanel({ activeSource, selectedNotebook, onNoteSaved
   };
 
   const handleStudy = async () => {
-    if (!selectedNotebook && !activeSourceId) return alert("Select a source first!");
+    if (!activeSourceId) return alert("Select a source first!");
     if (studyGuide) {
       setIsStudyModalOpen(true);
       return;
@@ -117,7 +117,7 @@ export default function RightPanel({ activeSource, selectedNotebook, onNoteSaved
   };
 
   const handleReport = async () => {
-    if (!selectedNotebook && !activeSourceId) return alert("Select a source first!");
+    if (!activeSourceId) return alert("Select a source first!");
     setLoading(true);
     try {
       const data = await queryRag(
@@ -133,7 +133,7 @@ export default function RightPanel({ activeSource, selectedNotebook, onNoteSaved
   };
 
   const handleSummary = async () => {
-    if (!selectedNotebook && !activeSourceId) return alert("Select a source first!");
+    if (!activeSourceId) return alert("Select a source first!");
     if (summaryData) {
       setIsSummaryModalOpen(true);
       return;

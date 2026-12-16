@@ -200,11 +200,15 @@ export default function ActiveRecallPage() {
                 onChange={(e) => setSelectedSourceId(e.target.value)}
               >
                 <option value="">All Uploaded Sources</option>
-                {sources.map((src) => (
-                  <option key={src.source_id} value={src.source_id}>
-                    {src.source_name}
-                  </option>
-                ))}
+                {sources.map((src) => {
+                  const id = src.source_id || src._id || src.id;
+                  const label = src.source_name || src.originalName || src.name || src.title || "Untitled";
+                  return (
+                    <option key={id} value={id}>
+                      {label}
+                    </option>
+                  );
+                })}
               </select>
             </div>
 

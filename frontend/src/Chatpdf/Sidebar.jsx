@@ -78,26 +78,37 @@ export default function Sidebar({
 
                 {isExpanded && (
                   <div className="notebook-sources-list">
-                    {nb.sources?.map((source) => (
-                      <div key={source._id}>
+                    {nb.sources?.map((source) => {
+                      const itemSourceId = source?.source_id || source?._id || source?.id;
+                      const selectedSourceId =
+                        selectedSource?.source_id || selectedSource?._id || selectedSource?.id;
+                      const isSelected = Boolean(
+                        itemSourceId && selectedSourceId && itemSourceId === selectedSourceId
+                      );
+                      const displayName =
+                        source.originalName || source.source_name || source.name || source.title || "Untitled";
+                      const sourceType = source.type || source.source_type || "pdf";
+
+                      return (
+                      <div key={itemSourceId || displayName}>
                         <div
-                          className={`notebook-source-item ${selectedSource?._id === source._id ? "active-source" : ""}`}
+                          className={`notebook-source-item ${isSelected ? "active-source" : ""}`}
                           onClick={(e) => {
                             e.stopPropagation();
-                            onSelectSource(source);
+                            onSelectSource(source, nb);
                           }}
                         >
                           <span className="source-icon-small">
-                            {source.type === "pdf" ? (
+                            {sourceType === "pdf" ? (
                               <FileText size={14} />
-                            ) : source.type === "youtube" ? (
+                            ) : sourceType === "youtube" ? (
                               <Play size={14} />
                             ) : (
                               <Globe size={14} />
                             )}
                           </span>
-                          <span className="source-name-small" title={source.originalName}>
-                            {source.originalName}
+                          <span className="source-name-small" title={displayName}>
+                            {displayName}
                           </span>
 
                           {showLocalControls && (
@@ -106,7 +117,7 @@ export default function Sidebar({
                               style={{ marginLeft: "auto", opacity: 1 }}
                               onClick={(e) => {
                                 e.stopPropagation();
-                                if (confirm("Remove this source from view?")) onDeleteSource(source._id);
+                                if (confirm("Remove this source from view?")) onDeleteSource(itemSourceId);
                               }}
                             >
                               <Trash2 size={12} />
@@ -114,7 +125,8 @@ export default function Sidebar({
                           )}
                         </div>
                       </div>
-                    ))}
+                      );
+                    })}
                     {(!nb.sources || nb.sources.length === 0) && (
                       <div className="no-sources-msg">No sources yet</div>
                     )}

@@ -15,16 +15,43 @@ import StudyTrackerWidget from "./StudyTrackerWidget";
 
 const SHOW_STUDY_TRACKER_WIDGET = false;
 
+export function getSourceId(source) {
+  return source?.source_id || source?._id || source?.id || null;
+}
+
+export function normalizeSource(raw) {
+  if (!raw) return null;
+  const resolvedId = getSourceId(raw);
+  if (!resolvedId) return null;
+  const resolvedName =
+    raw.originalName || raw.source_name || raw.name || raw.title || "Untitled Source";
+  const resolvedType = raw.type || raw.source_type || "pdf";
+  const resolvedUrl = raw.url || raw.source_uri || raw.storagePath || null;
+  const resolvedChunks = raw.chunkCount ?? raw.chunk_count ?? raw.chunks_indexed ?? 0;
+
+  return {
+    ...raw,
+    _id: resolvedId,
+    id: resolvedId,
+    source_id: resolvedId,
+    originalName: resolvedName,
+    source_name: resolvedName,
+    name: resolvedName,
+    title: resolvedName,
+    type: resolvedType,
+    source_type: resolvedType,
+    chunkCount: resolvedChunks,
+    chunk_count: resolvedChunks,
+    url: resolvedUrl,
+    source_uri: resolvedUrl,
+    status: raw.status || "ingested",
+  };
+}
+
 function mapDocsToWorkspace(docs) {
-  const sources = (Array.isArray(docs) ? docs : []).map((doc) => ({
-    _id: doc.source_id,
-    id: doc.source_id,
-    source_id: doc.source_id,
-    originalName: doc.source_name,
-    type: doc.source_type,
-    chunkCount: doc.chunk_count,
-    url: doc.source_uri,
-  }));
+  const sources = (Array.isArray(docs) ? docs : [])
+    .map(normalizeSource)
+    .filter(Boolean);
 
   return {
     id: "default-workspace",
@@ -95,9 +122,9 @@ export default function ChatpdfDashboard() {
       setNotebooks([workspace]);
       setSelectedNotebook(workspace);
       setActiveSource((prev) => {
-        const targetId = preferredSourceId || prev?.source_id;
+        const targetId = preferredSourceId || getSourceId(prev);
         if (targetId) {
-          const match = workspace.sources.find((s) => s.source_id === targetId);
+          const match = workspace.sources.find((s) => getSourceId(s) === targetId);
           if (match) return match;
         }
         return workspace.sources[0] || null;
@@ -135,6 +162,17 @@ export default function ChatpdfDashboard() {
       throw new Error("Unsupported source type. Please upload a PDF or YouTube URL.");
     }
 
+    const uploadedSource = normalizeSource({
+      source_id: result.source_id,
+      source_name: result.source_name,
+      source_type: source.type,
+      chunk_count: result.chunks_indexed,
+      source_uri: source.url || null,
+    });
+    if (uploadedSource) {
+      setActiveSource(uploadedSource);
+    }
+
     await fetchDocuments(result.source_id);
     setIsAddSourceOpen(false);
     setMessages((prev) => [
@@ -155,14 +193,27 @@ export default function ChatpdfDashboard() {
     }
   };
 
+  const handleSelectSource = useCallback(
+    (source, notebook = null) => {
+      const normalized = normalizeSource(source);
+      if (notebook) {
+        setSelectedNotebook(notebook);
+      } else {
+        setSelectedNotebook((prev) => prev || notebooks[0] || null);
+      }
+      setActiveSource(normalized);
+    },
+    [notebooks]
+  );
+
   const handleDeleteSource = async (sourceId) => {
     setNotebooks((prev) =>
       prev.map((nb) => ({
         ...nb,
-        sources: (nb.sources || []).filter((s) => s._id !== sourceId),
+        sources: (nb.sources || []).filter((s) => getSourceId(s) !== sourceId),
       }))
     );
-    if (activeSource?._id === sourceId) {
+    if (getSourceId(activeSource) === sourceId) {
       setActiveSource(null);
     }
   };
@@ -190,7 +241,7 @@ export default function ChatpdfDashboard() {
     streamAbortRef.current = controller;
 
     try {
-      await queryRagStream(text, activeSource?.source_id || null, {
+      await queryRagStream(text, getSourceId(activeSource), {
         signal: controller.signal,
         onStatus: (statusText) => {
           setMessages((prev) =>
@@ -263,7 +314,7 @@ export default function ChatpdfDashboard() {
       <Sidebar
         sources={selectedNotebook?.sources || []}
         selectedSource={activeSource}
-        onSelectSource={(source) => setActiveSource(source)}
+        onSelectSource={handleSelectSource}
         selectedNotebook={selectedNotebook}
         notebooks={notebooks}
         onSelectNotebook={setSelectedNotebook}
