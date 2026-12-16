@@ -150,7 +150,7 @@ export async function queryRag(query, sourceId = null) {
 export async function queryRagStream(
   query,
   sourceId = null,
-  { onStatus, onToken, onDone } = {}
+  { onStatus, onToken, onDone, signal } = {}
 ) {
   const token = getAuthToken();
   const headers = new Headers({ "Content-Type": "application/json" });
@@ -164,8 +164,12 @@ export async function queryRagStream(
       method: "POST",
       headers,
       body: JSON.stringify({ query, source_id: sourceId }),
+      signal,
     });
-  } catch {
+  } catch (err) {
+    if (err?.name === "AbortError" || signal?.aborted) {
+      throw err;
+    }
     const fallback = await queryRag(query, sourceId);
     if (fallback.answer) onToken?.(fallback.answer);
     onDone?.(fallback);
@@ -200,6 +204,7 @@ export async function queryRagStream(
   let buffer = "";
   let fullAnswer = "";
   let finalMeta = { citations: [], refused: false, cache_hit: false };
+  let doneEmitted = false;
 
   const processLine = (rawLine) => {
     const line = rawLine.trim();
@@ -220,6 +225,7 @@ export async function queryRagStream(
         refused: Boolean(evt.refused),
         cache_hit: Boolean(evt.cache_hit),
       };
+      doneEmitted = true;
       onDone?.(finalMeta);
     } else if (evt.type === "error") {
       throw new Error(evt.detail || "Streaming failed");
@@ -242,6 +248,10 @@ export async function queryRagStream(
     for (const line of buffer.split("\n")) {
       processLine(line);
     }
+  }
+
+  if (!doneEmitted) {
+    onDone?.(finalMeta);
   }
 
   return { answer: fullAnswer, ...finalMeta };

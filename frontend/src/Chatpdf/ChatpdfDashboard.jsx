@@ -1,6 +1,6 @@
 "use client";
 
-import { useState, useEffect, useCallback } from "react";
+import { useState, useEffect, useCallback, useRef } from "react";
 import { useNavigate, useSearchParams } from "react-router-dom";
 import "./chat.css";
 import Sidebar from "./Sidebar";
@@ -12,6 +12,8 @@ import { ingestYoutube, listDocuments, queryRagStream, uploadPdf } from "./api";
 import { useAuth } from "../context/AuthContext";
 import useStudyTracker from "../hooks/useStudyTracker";
 import StudyTrackerWidget from "./StudyTrackerWidget";
+
+const SHOW_STUDY_TRACKER_WIDGET = false;
 
 function mapDocsToWorkspace(docs) {
   const sources = (Array.isArray(docs) ? docs : []).map((doc) => ({
@@ -49,6 +51,13 @@ export default function ChatpdfDashboard() {
 
   const [isCreateNotebookOpen, setIsCreateNotebookOpen] = useState(false);
   const [isAddSourceOpen, setIsAddSourceOpen] = useState(false);
+  const streamAbortRef = useRef(null);
+
+  useEffect(() => {
+    return () => {
+      streamAbortRef.current?.abort();
+    };
+  }, []);
 
   const [messages, setMessages] = useState([
     {
@@ -160,8 +169,13 @@ export default function ChatpdfDashboard() {
       },
     ]);
 
+    streamAbortRef.current?.abort();
+    const controller = new AbortController();
+    streamAbortRef.current = controller;
+
     try {
       await queryRagStream(text, activeSource?.source_id || null, {
+        signal: controller.signal,
         onStatus: (statusText) => {
           setMessages((prev) =>
             prev.map((msg) =>
@@ -198,6 +212,9 @@ export default function ChatpdfDashboard() {
         },
       });
     } catch (err) {
+      if (err?.name === "AbortError") {
+        return;
+      }
       console.error("Chat error:", err);
       setMessages((prev) =>
         prev.map((msg) =>
@@ -208,6 +225,17 @@ export default function ChatpdfDashboard() {
                 statusText: "",
                 streaming: false,
               }
+            : msg
+        )
+      );
+    } finally {
+      if (streamAbortRef.current === controller) {
+        streamAbortRef.current = null;
+      }
+      setMessages((prev) =>
+        prev.map((msg) =>
+          msg.id === aiMessageId && msg.streaming
+            ? { ...msg, statusText: "", streaming: false }
             : msg
         )
       );
@@ -261,7 +289,7 @@ export default function ChatpdfDashboard() {
         />
       )}
 
-      <StudyTrackerWidget tracker={tracker} />
+      {SHOW_STUDY_TRACKER_WIDGET && <StudyTrackerWidget tracker={tracker} />}
     </div>
   );
 }

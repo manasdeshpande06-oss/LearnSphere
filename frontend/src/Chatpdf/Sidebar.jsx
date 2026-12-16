@@ -5,6 +5,8 @@ import { useNavigate } from "react-router-dom";
 import "./Sidebar.css";
 import { FileText, Trash2, Plus, ChevronDown, ChevronRight, Play, Globe, StickyNote, ArrowLeft } from "lucide-react";
 
+const SHOW_LOCAL_ONLY_WORKSPACE_CONTROLS = false;
+
 export default function Sidebar({
   notebooks,
   onSelectNotebook,
@@ -14,6 +16,7 @@ export default function Sidebar({
   selectedSource,
   onDeleteNotebook,
   onDeleteSource,
+  showLocalControls = SHOW_LOCAL_ONLY_WORKSPACE_CONTROLS,
 }) {
   const navigate = useNavigate();
   const [expandedNotebooks, setExpandedNotebooks] = useState({ "default-workspace": true });
@@ -59,16 +62,18 @@ export default function Sidebar({
                     {isExpanded ? <ChevronDown size={16} /> : <ChevronRight size={16} />}
                   </button>
 
-                  <button
-                    className="delete-btn-3"
-                    title="Delete"
-                    onClick={(e) => {
-                      e.stopPropagation();
-                      if (confirm("Delete this workspace?")) onDeleteNotebook(nbId);
-                    }}
-                  >
-                    <Trash2 size={16} />
-                  </button>
+                  {showLocalControls && (
+                    <button
+                      className="delete-btn-3"
+                      title="Delete"
+                      onClick={(e) => {
+                        e.stopPropagation();
+                        if (confirm("Delete this workspace?")) onDeleteNotebook(nbId);
+                      }}
+                    >
+                      <Trash2 size={16} />
+                    </button>
+                  )}
                 </div>
 
                 {isExpanded && (
@@ -95,16 +100,18 @@ export default function Sidebar({
                             {source.originalName}
                           </span>
 
-                          <button
-                            className="delete-btn-3"
-                            style={{ marginLeft: "auto", opacity: 1 }}
-                            onClick={(e) => {
-                              e.stopPropagation();
-                              if (confirm("Remove this source from view?")) onDeleteSource(source._id);
-                            }}
-                          >
-                            <Trash2 size={12} />
-                          </button>
+                          {showLocalControls && (
+                            <button
+                              className="delete-btn-3"
+                              style={{ marginLeft: "auto", opacity: 1 }}
+                              onClick={(e) => {
+                                e.stopPropagation();
+                                if (confirm("Remove this source from view?")) onDeleteSource(source._id);
+                              }}
+                            >
+                              <Trash2 size={12} />
+                            </button>
+                          )}
                         </div>
                       </div>
                     ))}
@@ -119,10 +126,12 @@ export default function Sidebar({
         </div>
 
         <div className="sidebar-footer-3" style={{ display: "flex", flexDirection: "column", gap: "0.5rem" }}>
-          <button className="new-chat-btn-3" onClick={onNewNotebook}>
-            <Plus size={18} />
-            New Notebook
-          </button>
+          {showLocalControls && (
+            <button className="new-chat-btn-3" onClick={onNewNotebook}>
+              <Plus size={18} />
+              New Notebook
+            </button>
+          )}
           <button
             className="new-chat-btn-3"
             style={{ background: "transparent", border: "1px solid rgba(255,255,255,0.2)" }}

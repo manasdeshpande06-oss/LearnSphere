@@ -14,6 +14,8 @@ function formatStudyTime(seconds) {
   return `${mins}m`;
 }
 
+const SHOW_SIMULATED_SIDEBAR_METRICS = false;
+
 export default function Sidebar({ userName, credits, totalCredits, usedCredits, onCreateNew }) {
   const navigate = useNavigate()
   const location = useLocation()
@@ -75,33 +77,37 @@ export default function Sidebar({ userName, credits, totalCredits, usedCredits, 
         Create New
       </button>
 
-      {/* Today's Study Time */}
-      <div className="study-time-indicator">
-        <Clock size={14} className="study-time-icon" />
-        <span className="study-time-label">Today:</span>
-        <span className="study-time-value">{formatStudyTime(todayTime)}</span>
-      </div>
+      {SHOW_SIMULATED_SIDEBAR_METRICS && (
+        <>
+          {/* Today's Study Time */}
+          <div className="study-time-indicator">
+            <Clock size={14} className="study-time-icon" />
+            <span className="study-time-label">Today:</span>
+            <span className="study-time-value">{formatStudyTime(todayTime)}</span>
+          </div>
 
-      {/* Credits Section */}
-      <div className="credits-section-1">
-        <div className="credits-header-1">
-          <h3>Credits</h3>
-          <span className="credits-badge-1">{credits} left</span>
-        </div>
-        <div className="progress-bar-1">
-          <div className="progress-fill-1" style={{ width: `${progressPercentage}%` }}></div>
-        </div>
-        <p className="credits-text-1">
-          {usedCredits} of {totalCredits} used
-        </p>
-        {credits === 0 ? (
-          <p className="credits-warning-1">No credits left. Upgrade to continue.</p>
-        ) : (
-          <a href="#" className="upgrade-link-1">
-            Upgrade for more →
-          </a>
-        )}
-      </div>
+          {/* Credits Section */}
+          <div className="credits-section-1">
+            <div className="credits-header-1">
+              <h3>Credits</h3>
+              <span className="credits-badge-1">{credits} left</span>
+            </div>
+            <div className="progress-bar-1">
+              <div className="progress-fill-1" style={{ width: `${progressPercentage}%` }}></div>
+            </div>
+            <p className="credits-text-1">
+              {usedCredits} of {totalCredits} used
+            </p>
+            {credits === 0 ? (
+              <p className="credits-warning-1">No credits left. Upgrade to continue.</p>
+            ) : (
+              <a href="#" className="upgrade-link-1">
+                Upgrade for more →
+              </a>
+            )}
+          </div>
+        </>
+      )}
 
       <button className="logout-btn-1" onClick={handleLogout}>
         <LogOut size={16} />

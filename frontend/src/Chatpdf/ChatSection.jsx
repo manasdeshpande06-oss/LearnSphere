@@ -1,4 +1,4 @@
-import { useState } from "react"
+import { useEffect, useRef, useState } from "react"
 import "./ChatSection.css"
 import { Send, Paperclip, Plus, FileText } from "lucide-react"
 import SourceViewer from "./SourceViewer"
@@ -20,10 +20,16 @@ function formatCitationPill(rawCitation) {
 
 export default function ChatSection({ messages, onSendMessage, onAddSource, selectedNotebook, activeSource, onCloseSource, tracker }) {
   const [input, setInput] = useState("")
+  const messagesEndRef = useRef(null)
+  const isStreaming = messages.some((m) => m.streaming)
+
+  useEffect(() => {
+    messagesEndRef.current?.scrollIntoView({ behavior: "smooth" })
+  }, [messages])
 
   const handleSubmit = (e) => {
     e.preventDefault()
-    if (input.trim()) {
+    if (input.trim() && !isStreaming) {
       onSendMessage(input)
       setInput("")
       // Log message activity for study tracking
@@ -88,6 +94,7 @@ export default function ChatSection({ messages, onSendMessage, onAddSource, sele
                 </div>
               </div>
             ))}
+            <div ref={messagesEndRef} />
           </div>
 
           <form className="chat-input-area-3" onSubmit={handleSubmit}>
@@ -109,7 +116,7 @@ export default function ChatSection({ messages, onSendMessage, onAddSource, sele
               >
                 <Paperclip size={20} />
               </button>
-              <button type="submit" className="send-btn-3" title="Send message" disabled={!selectedNotebook || !input.trim()}>
+              <button type="submit" className="send-btn-3" title="Send message" disabled={!selectedNotebook || !input.trim() || isStreaming}>
                 <Send size={20} />
               </button>
             </div>
