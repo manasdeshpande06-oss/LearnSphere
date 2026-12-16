@@ -10,13 +10,13 @@ from app.observability.tracing import RAGTracer
 from app.retrieval.embedder import Embedder
 from app.retrieval.embedder import get_embedder as build_embedder
 from app.retrieval.reranker import FlashRankReranker
-from app.retrieval.vector_store import QdrantVectorStore
+from app.retrieval.vector_store import PgVectorStore
 
 
 @lru_cache(maxsize=1)
-def get_vector_store() -> QdrantVectorStore:
-    """Return cached Qdrant vector store instance."""
-    return QdrantVectorStore()
+def get_vector_store() -> PgVectorStore:
+    """Return cached PostgreSQL/pgvector store instance."""
+    return PgVectorStore()
 
 
 @lru_cache(maxsize=1)

@@ -1,4 +1,4 @@
-"""Pytest suite for Phase 2 production config guards, Qdrant safety, readiness, and JWT email checks."""
+"""Pytest suite for Phase 2 production config guards, pgvector readiness, and JWT email checks."""
 
 from __future__ import annotations
 
@@ -17,10 +17,10 @@ from app.db.database import get_db, init_db
 from app.dependencies import get_embedder, get_reranker, get_vector_store
 from app.ingestion.schemas import DocumentChunk
 from app.main import create_app, validate_production_settings
-from app.retrieval.vector_store import QdrantVectorStore
+from app.retrieval.vector_store import PgVectorStore
 
 
-def test_production_guards_raise_only_in_production(caplog) -> None:
+def test_production_guards_raise_only_in_production() -> None:
     dev_settings = Settings(app_env="development")
     validate_production_settings(dev_settings)  # Should not raise in dev
 
@@ -30,7 +30,6 @@ def test_production_guards_raise_only_in_production(caplog) -> None:
         jwt_secret="x" * 40,
         database_url="postgresql://user:pass@neon.tech:5432/learnsphere",
         cors_origins=["https://learnsphere.vercel.app"],
-        qdrant_url="https://cluster.qdrant.io",
     )
     validate_production_settings(Settings(**base_prod))
 
@@ -43,10 +42,6 @@ def test_production_guards_raise_only_in_production(caplog) -> None:
     ):
         with pytest.raises(RuntimeError, match="Invalid production configuration"):
             validate_production_settings(Settings(**{**base_prod, **bad_override}))
-
-    with caplog.at_level(logging.WARNING):
-        validate_production_settings(Settings(**{**base_prod, "qdrant_url": ""}))
-    assert "QDRANT_URL is empty in production" in caplog.text
 
 
 def test_cors_origins_parser_and_production_app_cors(monkeypatch) -> None:
@@ -65,7 +60,6 @@ def test_cors_origins_parser_and_production_app_cors(monkeypatch) -> None:
         jwt_secret="x" * 40,
         database_url="postgresql://user:pass@neon.tech:5432/learnsphere",
         cors_origins=["https://prod.vercel.app"],
-        qdrant_url="https://cluster.qdrant.io",
     )
     monkeypatch.setattr("app.main.get_settings", lambda: prod_settings)
     prod_app = create_app()
@@ -74,13 +68,12 @@ def test_cors_origins_parser_and_production_app_cors(monkeypatch) -> None:
     assert "http://localhost:5173" not in cors_mw.kwargs["allow_origins"]
 
 
-def test_qdrant_refuses_delete_collection_in_production() -> None:
-    store = QdrantVectorStore(
+def test_pgvector_coexists_safely_across_dimensions_in_production() -> None:
+    store = PgVectorStore(
         location=":memory:",
-        collection_name="prod_dim_guard",
         app_env="production",
     )
-    chunk = DocumentChunk(
+    chunk_prod = DocumentChunk(
         chunk_id="p1:0",
         source_id="s1",
         source_name="notes.pdf",
@@ -90,14 +83,23 @@ def test_qdrant_refuses_delete_collection_in_production() -> None:
         token_count=3,
         page_number=1,
     )
-    store.upsert_chunks(1, [chunk], [[0.1] * 384])
+    chunk_other = DocumentChunk(
+        chunk_id="p2:0",
+        source_id="s2",
+        source_name="other.pdf",
+        source_type="pdf",
+        chunk_index=0,
+        text="Other dimension vector.",
+        token_count=3,
+        page_number=1,
+    )
+    store.upsert_chunks(1, [chunk_prod], [[0.1] * 384])
+    store.upsert_chunks(2, [chunk_other], [[0.2] * 3072])
 
-    with pytest.raises(RuntimeError, match="Refusing to delete collection in production"):
-        store.upsert_chunks(1, [chunk], [[0.2] * 3072])
-
-    # Existing collection must remain intact
+    # Existing tenant vectors remain intact and isolated by dimension
     hits = store.search_dense(1, [0.1] * 384, top_k=5)
     assert len(hits) == 1
+    assert hits[0].chunk_id == "p1:0"
 
 
 def test_health_ready_returns_200_healthy_and_degraded(tmp_path) -> None:
@@ -115,7 +117,7 @@ def test_health_ready_returns_200_healthy_and_degraded(tmp_path) -> None:
         finally:
             db.close()
 
-    store = QdrantVectorStore(location=":memory:", collection_name="ready_check")
+    store = PgVectorStore(location=":memory:")
     app.dependency_overrides[get_db] = override_get_db
     app.dependency_overrides[get_vector_store] = lambda: store
     app.dependency_overrides[get_embedder] = lambda: SimpleNamespace(_model=object())
@@ -127,26 +129,26 @@ def test_health_ready_returns_200_healthy_and_degraded(tmp_path) -> None:
         ok_body = ok_res.json()
         assert ok_body["status"] == "ready"
         assert ok_body["db"] == "ok"
-        assert ok_body["qdrant"] == "ok"
+        assert ok_body["pgvector"] == "ok"
         assert ok_body["embedder_loaded"] is True
         assert ok_body["reranker_loaded"] is False
         assert ok_body["rss_mb"] is None or isinstance(ok_body["rss_mb"], float)
 
-        # Simulate broken DB and Qdrant -> still 200 degraded, never 500
+        # Simulate broken DB and pgvector -> still 200 degraded, never 500
         def broken_db():
             raise RuntimeError("db down")
             yield  # pragma: no cover
 
         app.dependency_overrides[get_db] = broken_db
         app.dependency_overrides[get_vector_store] = lambda: (_ for _ in ()).throw(
-            RuntimeError("qdrant down")
+            RuntimeError("pgvector down")
         )
         deg_res = client.get("/health/ready")
         assert deg_res.status_code == 200
         deg_body = deg_res.json()
         assert deg_body["status"] == "degraded"
         assert deg_body["db"].startswith("error:")
-        assert deg_body["qdrant"].startswith("error:")
+        assert deg_body["pgvector"].startswith("error:")
 
     app.dependency_overrides.clear()
     engine.dispose()

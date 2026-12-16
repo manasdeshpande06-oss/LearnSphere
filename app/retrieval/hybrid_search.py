@@ -1,4 +1,4 @@
-"""Hybrid search combining Qdrant dense vector retrieval and rank-bm25 via Reciprocal Rank Fusion."""
+"""Hybrid search combining pgvector dense vector retrieval and rank-bm25 via Reciprocal Rank Fusion."""
 
 from __future__ import annotations
 
@@ -10,7 +10,7 @@ from concurrent.futures import ThreadPoolExecutor
 from rank_bm25 import BM25Okapi
 
 from app.retrieval.embedder import Embedder
-from app.retrieval.vector_store import QdrantVectorStore, RetrievedChunk
+from app.retrieval.vector_store import PgVectorStore, RetrievedChunk
 
 _WORD_RE = re.compile(r"[a-z0-9]+")
 
@@ -47,11 +47,11 @@ def reciprocal_rank_fusion(
 
 
 class HybridSearcher:
-    """Combines dense Qdrant vector search with BM25 lexical matching using RRF."""
+    """Combines dense pgvector search with BM25 lexical matching using RRF."""
 
     def __init__(
         self,
-        vector_store: QdrantVectorStore,
+        vector_store: PgVectorStore,
         embedder: Embedder,
         rrf_k: int = 60,
     ) -> None:

@@ -26,7 +26,7 @@ from app.dependencies import get_embedder, get_vector_store
 from app.ingestion.chunker import chunk_segments
 from app.ingestion.pdf_parser import parse_pdf
 from app.retrieval.embedder import Embedder
-from app.retrieval.vector_store import QdrantVectorStore
+from app.retrieval.vector_store import PgVectorStore
 
 router = APIRouter(prefix="/auth", tags=["auth"])
 logger = logging.getLogger(__name__)
@@ -87,7 +87,7 @@ def _build_token_response(user: Users) -> AuthTokenResponse:
 def _seed_demo_sample_pdf(
     user: Users,
     db: Session,
-    vector_store: QdrantVectorStore,
+    vector_store: PgVectorStore,
     embedder: Embedder,
 ) -> None:
     """Best-effort ingest of the 10-page sample PDF for a fresh demo account."""
@@ -129,12 +129,12 @@ def _seed_demo_sample_pdf(
 
 def cleanup_expired_demo_users(
     db: Session,
-    vector_store: QdrantVectorStore,
+    vector_store: PgVectorStore,
     *,
     ttl_hours: int | None = None,
     now: datetime | None = None,
 ) -> int:
-    """Delete expired throwaway demo accounts and their Qdrant vectors. Never raises."""
+    """Delete expired throwaway demo accounts and their stored vectors. Never raises."""
     deleted = 0
     try:
         settings = get_settings()
@@ -154,7 +154,7 @@ def cleanup_expired_demo_users(
                 vector_store.delete_user_chunks(user.id)
             except Exception as exc:
                 logger.warning(
-                    "Failed deleting Qdrant vectors during demo cleanup for user %s: %s",
+                    "Failed deleting vector chunks during demo cleanup for user %s: %s",
                     user.id,
                     exc,
                 )

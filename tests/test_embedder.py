@@ -11,7 +11,7 @@ from google.genai import errors, types
 from app.config import Settings
 from app.ingestion.schemas import DocumentChunk
 from app.retrieval.embedder import GeminiEmbedder, LocalFastEmbedder, get_embedder
-from app.retrieval.vector_store import QdrantVectorStore
+from app.retrieval.vector_store import PgVectorStore
 
 
 def test_gemini_embedder_wraps_each_text_as_separate_content() -> None:
@@ -141,8 +141,8 @@ def test_local_fast_embedder_batches_32_with_identical_output() -> None:
     assert fake_model.batch_sizes == [32, 32, 6]
 
 
-def test_qdrant_vector_store_adapts_dynamically_to_new_embedder_dimension() -> None:
-    store = QdrantVectorStore(location=":memory:", collection_name="dynamic_dim_test")
+def test_pgvector_store_adapts_dynamically_to_new_embedder_dimension() -> None:
+    store = PgVectorStore(location=":memory:")
     chunk = DocumentChunk(
         chunk_id="c1:0",
         source_id="s1",

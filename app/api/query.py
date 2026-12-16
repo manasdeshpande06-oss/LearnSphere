@@ -33,7 +33,7 @@ from app.observability.tracing import RAGTracer
 from app.retrieval.embedder import Embedder
 from app.retrieval.hybrid_search import HybridSearcher
 from app.retrieval.reranker import FlashRankReranker
-from app.retrieval.vector_store import QdrantVectorStore, RetrievedChunk
+from app.retrieval.vector_store import PgVectorStore, RetrievedChunk
 from app.workflows.rag_graph import (
     EMPTY_LIBRARY_STUDY_MESSAGE,
     FAST_PATH_SCORE_THRESHOLD,
@@ -179,7 +179,7 @@ def _execute_rag_query(
     source_id: str | None,
     chat_history: list[dict[str, str]] | None = None,
     current_user: Users,
-    vector_store: QdrantVectorStore,
+    vector_store: PgVectorStore,
     embedder: Embedder,
     reranker: FlashRankReranker,
     llm_provider: LLMProvider,
@@ -262,7 +262,7 @@ def query_rag(
     payload: QueryRequest,
     current_user: Users = Depends(get_current_user),
     db: Session = Depends(get_db),
-    vector_store: QdrantVectorStore = Depends(get_vector_store),
+    vector_store: PgVectorStore = Depends(get_vector_store),
     embedder: Embedder = Depends(get_embedder),
     reranker: FlashRankReranker = Depends(get_reranker),
     llm_provider: LLMProvider = Depends(get_llm),
@@ -315,7 +315,7 @@ async def query_rag_stream(
     payload: QueryRequest,
     current_user: Users = Depends(get_current_user),
     db: Session = Depends(get_db),
-    vector_store: QdrantVectorStore = Depends(get_vector_store),
+    vector_store: PgVectorStore = Depends(get_vector_store),
     embedder: Embedder = Depends(get_embedder),
     reranker: FlashRankReranker = Depends(get_reranker),
     llm_provider: LLMProvider = Depends(get_llm),

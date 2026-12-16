@@ -12,7 +12,7 @@ from sqlalchemy.orm import Session
 from app.config import LLMProvider
 from app.db.models import Documents, Flashcard, QuizAttempts, RecallAttempt, StudySessions, WeakTopics
 from app.retrieval.hybrid_search import tokenize_for_bm25
-from app.retrieval.vector_store import QdrantVectorStore, RetrievedChunk
+from app.retrieval.vector_store import PgVectorStore, RetrievedChunk
 from app.workflows.rag_graph import coerce_retrieved_chunks, strip_inline_citations
 
 
@@ -59,7 +59,7 @@ def generate_recall_questions(
     user_id: int,
     source_id: str,
     num_questions: int,
-    vector_store: QdrantVectorStore,
+    vector_store: PgVectorStore,
     llm_provider: LLMProvider,
 ) -> list[RecallQuestionItem]:
     """Generate structured MCQ and short-answer questions grounded in an ingested source."""
@@ -122,7 +122,7 @@ def grade_recall_answer(
     user_answer: str,
     expected_answer: str,
     db: Session,
-    vector_store: QdrantVectorStore,
+    vector_store: PgVectorStore,
     llm_provider: LLMProvider,
     question_type: Literal["mcq", "short_answer"] = "short_answer",
 ) -> RecallGradeResult:
@@ -275,7 +275,7 @@ def generate_flashcards_for_user(
     source_id: str | None,
     count: int,
     db: Session,
-    vector_store: QdrantVectorStore,
+    vector_store: PgVectorStore,
     llm_provider: LLMProvider,
 ) -> list[Flashcard]:
     """Generate grounded flashcards from representative source chunks and save them in SQLite."""

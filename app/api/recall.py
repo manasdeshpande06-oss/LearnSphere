@@ -15,7 +15,7 @@ from app.config import LLMProvider
 from app.db.database import get_db
 from app.db.models import Flashcard, RecallAttempt, Users
 from app.dependencies import get_llm, get_vector_store
-from app.retrieval.vector_store import QdrantVectorStore
+from app.retrieval.vector_store import PgVectorStore
 from app.workflows.recall_generator import (
     ConfidenceLevel,
     RecallGradeResult,
@@ -101,7 +101,7 @@ def generate_recall(
     payload: RecallGenerateRequest,
     current_user: Users = Depends(get_current_user),
     db: Session = Depends(get_db),
-    vector_store: QdrantVectorStore = Depends(get_vector_store),
+    vector_store: PgVectorStore = Depends(get_vector_store),
     llm_provider: LLMProvider = Depends(get_llm),
 ) -> RecallGenerateResponse:
     """Generate grounded quiz questions (legacy quiz mode) or SM-2 flashcards."""
@@ -213,7 +213,7 @@ def grade_recall(
     payload: RecallGradeRequest,
     current_user: Users = Depends(get_current_user),
     db: Session = Depends(get_db),
-    vector_store: QdrantVectorStore = Depends(get_vector_store),
+    vector_store: PgVectorStore = Depends(get_vector_store),
     llm_provider: LLMProvider = Depends(get_llm),
 ) -> RecallGradeResult:
     """Grade a learner's answer against source chunks and persist attempt + weak topics."""

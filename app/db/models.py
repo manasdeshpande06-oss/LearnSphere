@@ -2,12 +2,37 @@
 
 from __future__ import annotations
 
+import json
 from datetime import datetime, timezone
+from typing import Any
 
-from sqlalchemy import Boolean, DateTime, Float, ForeignKey, Integer, String, Text
+from pgvector.sqlalchemy import Vector as PgVectorType
+from sqlalchemy import Boolean, DateTime, Float, ForeignKey, Integer, String, Text, TypeDecorator, UniqueConstraint
 from sqlalchemy.orm import Mapped, mapped_column, relationship
 
 from app.db.database import Base
+
+
+class JsonVector(TypeDecorator):
+    """JSON-serialized float vector fallback for SQLite dev and unit test engines."""
+
+    impl = Text
+    cache_ok = True
+
+    def process_bind_param(self, value: Any, dialect: Any) -> str | None:
+        if value is None:
+            return None
+        return json.dumps([float(v) for v in value])
+
+    def process_result_value(self, value: Any, dialect: Any) -> list[float] | None:
+        if value is None:
+            return None
+        if isinstance(value, str):
+            return [float(v) for v in json.loads(value)]
+        return [float(v) for v in value]
+
+
+EmbeddingColumnType = PgVectorType().with_variant(JsonVector(), "sqlite")
 
 
 def _utcnow() -> datetime:
@@ -33,6 +58,7 @@ class Users(Base):
     chat_messages: Mapped[list[ChatMessages]] = relationship(back_populates="user", cascade="all, delete-orphan")
     flashcards: Mapped[list[Flashcard]] = relationship(back_populates="user", cascade="all, delete-orphan")
     recall_attempts: Mapped[list[RecallAttempt]] = relationship(back_populates="user", cascade="all, delete-orphan")
+    document_chunks: Mapped[list[DocumentChunks]] = relationship(back_populates="user", cascade="all, delete-orphan")
 
 
 class Documents(Base):
@@ -189,4 +215,33 @@ class RecallAttempt(Base):
     created_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), default=_utcnow, nullable=False)
 
     user: Mapped[Users] = relationship(back_populates="recall_attempts")
+
+
+class DocumentChunks(Base):
+    """Indexed document chunk text, provenance metadata, and pgvector embedding."""
+
+    __tablename__ = "document_chunks"
+    __table_args__ = (
+        UniqueConstraint("user_id", "chunk_id", name="uq_document_chunks_user_chunk"),
+    )
+
+    id: Mapped[int] = mapped_column(Integer, primary_key=True, index=True)
+    user_id: Mapped[int] = mapped_column(ForeignKey("users.id", ondelete="CASCADE"), nullable=False, index=True)
+    source_id: Mapped[str] = mapped_column(String(128), nullable=False, index=True)
+    source_name: Mapped[str] = mapped_column(String(255), nullable=False)
+    source_type: Mapped[str] = mapped_column(String(32), nullable=False)
+    chunk_id: Mapped[str] = mapped_column(String(255), nullable=False, index=True)
+    chunk_index: Mapped[int] = mapped_column(Integer, nullable=False)
+    chunk_text: Mapped[str] = mapped_column(Text, nullable=False)
+    token_count: Mapped[int] = mapped_column(Integer, nullable=False)
+    page_number: Mapped[int | None] = mapped_column(Integer, nullable=True)
+    start_sec: Mapped[float | None] = mapped_column(Float, nullable=True)
+    citation_label: Mapped[str] = mapped_column(String(255), nullable=False)
+    ingestion_method: Mapped[str | None] = mapped_column(String(64), nullable=True)
+    metadata_json: Mapped[str] = mapped_column("metadata", Text, default="{}", nullable=False)
+    embedding_dim: Mapped[int] = mapped_column(Integer, nullable=False, index=True)
+    embedding: Mapped[list[float]] = mapped_column(EmbeddingColumnType, nullable=False)
+    created_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), default=_utcnow, nullable=False)
+
+    user: Mapped[Users] = relationship(back_populates="document_chunks")
 

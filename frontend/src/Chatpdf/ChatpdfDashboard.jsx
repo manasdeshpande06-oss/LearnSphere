@@ -78,6 +78,20 @@ export default function ChatpdfDashboard() {
     try {
       const docs = await listDocuments();
       const workspace = mapDocsToWorkspace(docs);
+      const activeIds = new Set(workspace.sources.map((s) => s.source_id));
+      try {
+        for (let i = localStorage.length - 1; i >= 0; i -= 1) {
+          const key = localStorage.key(i);
+          if (key && key.startsWith("learnsphere_note_")) {
+            const noteSourceId = key.slice("learnsphere_note_".length);
+            if (!activeIds.has(noteSourceId)) {
+              localStorage.removeItem(key);
+            }
+          }
+        }
+      } catch {
+        // Ignore storage access errors in restricted contexts
+      }
       setNotebooks([workspace]);
       setSelectedNotebook(workspace);
       setActiveSource((prev) => {
@@ -93,6 +107,7 @@ export default function ChatpdfDashboard() {
       const empty = mapDocsToWorkspace([]);
       setNotebooks([empty]);
       setSelectedNotebook(empty);
+      setActiveSource(null);
     }
   }, []);
 

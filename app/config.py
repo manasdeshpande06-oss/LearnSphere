@@ -43,10 +43,6 @@ class Settings(BaseSettings):
     llm_output_cost_per_1m: float = Field(default=0.40, ge=0.0)
 
     database_url: str = Field(default="sqlite:///./learnsphere.db")
-    qdrant_path: str = Field(default="./qdrant_storage")
-    qdrant_url: str | None = Field(default=None)
-    qdrant_api_key: str | None = Field(default=None)
-    qdrant_collection: str = Field(default="learnsphere_chunks")
 
     jwt_secret: str = Field(default="change-me-use-a-32-byte-secret-key")
     jwt_algorithm: str = Field(default="HS256")

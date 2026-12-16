@@ -24,9 +24,10 @@ from app.ingestion.chunker import chunk_segments
 from app.ingestion.pdf_parser import parse_pdf
 from app.ingestion.youtube_parser import parse_youtube
 from app.retrieval.embedder import Embedder
-from app.retrieval.vector_store import QdrantVectorStore
+from app.retrieval.vector_store import PgVectorStore
 
 router = APIRouter(prefix="/ingest", tags=["ingest"])
+sources_router = APIRouter(tags=["ingest"])
 logger = logging.getLogger(__name__)
 
 
@@ -68,11 +69,11 @@ def ingest_pdf(
     file: UploadFile = File(...),
     current_user: Users = Depends(get_current_user),
     db: Session = Depends(get_db),
-    vector_store: QdrantVectorStore = Depends(get_vector_store),
+    vector_store: PgVectorStore = Depends(get_vector_store),
     embedder: Embedder = Depends(get_embedder),
     query_cache: QueryCache = Depends(get_query_cache),
 ) -> IngestResponse:
-    """Upload a PDF, extract page-aware chunks, embed, index in Qdrant, and record in SQL."""
+    """Upload a PDF, extract page-aware chunks, embed, index in pgvector, and record in SQL."""
     filename = Path(file.filename or "document.pdf").name
     if not filename.lower().endswith(".pdf"):
         raise HTTPException(
@@ -158,11 +159,11 @@ def ingest_youtube(
     payload: YouTubeIngestRequest,
     current_user: Users = Depends(get_current_user),
     db: Session = Depends(get_db),
-    vector_store: QdrantVectorStore = Depends(get_vector_store),
+    vector_store: PgVectorStore = Depends(get_vector_store),
     embedder: Embedder = Depends(get_embedder),
     query_cache: QueryCache = Depends(get_query_cache),
 ) -> IngestResponse:
-    """Fetch timestamped YouTube transcript, chunk, embed, index in Qdrant, and record in SQL."""
+    """Fetch timestamped YouTube transcript, chunk, embed, index in pgvector, and record in SQL."""
     source_id = uuid.uuid4().hex
     try:
         segments = parse_youtube(payload.url, source_id=source_id)
@@ -202,6 +203,8 @@ def ingest_youtube(
 
 
 @router.get("/documents", response_model=list[DocumentSummaryResponse])
+@sources_router.get("/documents", response_model=list[DocumentSummaryResponse])
+@sources_router.get("/sources", response_model=list[DocumentSummaryResponse])
 def list_documents(
     current_user: Users = Depends(get_current_user),
     db: Session = Depends(get_db),

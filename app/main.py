@@ -62,12 +62,6 @@ def validate_production_settings(settings: Settings) -> None:
     if errors:
         raise RuntimeError("Invalid production configuration: " + " ".join(errors))
 
-    if not (settings.qdrant_url or "").strip():
-        logger.warning(
-            "QDRANT_URL is empty in production; local Qdrant storage is ephemeral on Render and "
-            "vectors will be lost across restarts/redeploys."
-        )
-
 
 def _warmup_models(application: FastAPI) -> None:
     """Best-effort background preloading of local embedding and reranking models."""
@@ -186,6 +180,7 @@ def create_app() -> FastAPI:
 
     application.include_router(auth.router, prefix="/api")
     application.include_router(ingest.router, prefix="/api")
+    application.include_router(ingest.sources_router, prefix="/api")
     application.include_router(query.router, prefix="/api")
     application.include_router(recall.router, prefix="/api")
     application.include_router(study.router, prefix="/api")
@@ -200,7 +195,7 @@ def create_app() -> FastAPI:
     def readiness_check() -> dict[str, Any]:
         """Non-throwing readiness and memory diagnostic check."""
         db_status = "error"
-        qdrant_status = "error"
+        pgvector_status = "error"
         embedder_loaded = False
         reranker_loaded = False
 
@@ -228,10 +223,10 @@ def create_app() -> FastAPI:
         try:
             vs_factory = application.dependency_overrides.get(get_vector_store, get_vector_store)
             store = vs_factory()
-            store._client.get_collections()
-            qdrant_status = "ok"
+            store.check_ready()
+            pgvector_status = "ok"
         except Exception as exc:
-            qdrant_status = f"error: {type(exc).__name__}"
+            pgvector_status = f"error: {type(exc).__name__}"
 
         try:
             emb_factory = application.dependency_overrides.get(get_embedder, get_embedder)
@@ -250,11 +245,11 @@ def create_app() -> FastAPI:
         except Exception:
             reranker_loaded = False
 
-        overall = "ready" if (db_status == "ok" and qdrant_status == "ok") else "degraded"
+        overall = "ready" if (db_status == "ok" and pgvector_status == "ok") else "degraded"
         return {
             "status": overall,
             "db": db_status,
-            "qdrant": qdrant_status,
+            "pgvector": pgvector_status,
             "embedder_loaded": embedder_loaded,
             "reranker_loaded": reranker_loaded,
             "rss_mb": _read_rss_mb(),

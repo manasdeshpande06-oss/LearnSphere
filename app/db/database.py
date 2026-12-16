@@ -5,7 +5,7 @@ from __future__ import annotations
 from collections.abc import Generator
 from functools import lru_cache
 
-from sqlalchemy import Engine, create_engine
+from sqlalchemy import Engine, create_engine, text
 from sqlalchemy.orm import DeclarativeBase, Session, sessionmaker
 
 from app.config import get_settings
@@ -39,9 +39,12 @@ def get_db() -> Generator[Session, None, None]:
 
 
 def init_db(engine: Engine | None = None) -> None:
-    """Create all database tables defined on `Base.metadata`."""
+    """Enable pgvector on PostgreSQL and create all tables defined on `Base.metadata`."""
     import app.db.models  # noqa: F401
 
     target_engine = engine or get_engine()
+    if target_engine.dialect.name == "postgresql":
+        with target_engine.begin() as conn:
+            conn.execute(text("CREATE EXTENSION IF NOT EXISTS vector"))
     Base.metadata.create_all(bind=target_engine)
 

@@ -25,7 +25,7 @@ from app.ingestion.pdf_parser import parse_pdf
 from app.retrieval.embedder import Embedder, get_embedder
 from app.retrieval.hybrid_search import HybridSearcher, tokenize_for_bm25
 from app.retrieval.reranker import FlashRankReranker
-from app.retrieval.vector_store import QdrantVectorStore, RetrievedChunk
+from app.retrieval.vector_store import PgVectorStore, RetrievedChunk
 from app.workflows.rag_graph import GroundedAnswer, RAGWorkflow, RelevanceGrade
 from evals.build_sample_pdf import OUTPUT_PDF, build_pdf
 
@@ -135,7 +135,7 @@ def _build_eval_store(
     embedder: Embedder,
     chunk_size: int = 400,
     chunk_overlap: int = 60,
-) -> tuple[QdrantVectorStore, int]:
+) -> tuple[PgVectorStore, int]:
     if not pdf_path.exists():
         build_pdf(pdf_path)
 
@@ -143,14 +143,14 @@ def _build_eval_store(
     chunks = chunk_segments(segments, chunk_size=chunk_size, chunk_overlap=chunk_overlap)
     embeddings = embedder.embed_texts([c.text for c in chunks])
 
-    store = QdrantVectorStore(location=":memory:", collection_name="eval_ablation_chunks")
+    store = PgVectorStore(location=":memory:")
     store.upsert_chunks(user_id=EVAL_USER_ID, chunks=chunks, embeddings=embeddings)
     return store, len(chunks)
 
 
 def _run_baseline_query(
     query: str,
-    vector_store: QdrantVectorStore,
+    vector_store: PgVectorStore,
     embedder: Embedder,
     llm_provider: LLMProvider,
 ) -> dict[str, Any]:
@@ -198,7 +198,7 @@ def _run_baseline_query(
 def _evaluate_mode(
     mode: Literal["baseline", "production"],
     cases: list[dict[str, Any]],
-    vector_store: QdrantVectorStore,
+    vector_store: PgVectorStore,
     embedder: Embedder,
     llm_provider: LLMProvider,
     reranker: FlashRankReranker,
@@ -410,7 +410,7 @@ def _build_eval_runtime(
 def _evaluate_retrieval_mode(
     mode: Literal["baseline", "production"],
     cases: list[dict[str, Any]],
-    vector_store: QdrantVectorStore,
+    vector_store: PgVectorStore,
     embedder: Embedder,
     reranker: FlashRankReranker,
 ) -> dict[str, Any]:
