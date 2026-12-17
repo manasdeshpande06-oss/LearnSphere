@@ -1,200 +1,436 @@
-# LearnSphere AI
+# LearnSphere
 
-**A Multi-Modal RAG & Active Recall Engine with Strict Provenance, Hybrid Search, and Refusal Guardrails.**
+### AI-Powered Study & Active Recall Platform | Grounded RAG for PDFs and YouTube Lectures
+
+**LearnSphere** is an AI-powered learning assistant that transforms dense PDFs and YouTube lectures into citation-backed Q&A, structured study guides, and active-recall flashcards.
+
+The platform integrates **Large Language Models (LLMs), Retrieval-Augmented Generation (RAG), semantic vector search, Server-Sent Events (SSE), and PostgreSQL with `pgvector`** into a unified study workspace.
+
+Users can upload PDFs, ingest YouTube lecture URLs, switch cleanly between multiple study materials, ask grounded questions with inline citations, and generate flashcards without leaving a single interface.
+
+**Live Application:** https://learnsphereai-app.vercel.app
+
+**Backend API:** https://learnsphere-q086.onrender.com
+
+**Readiness Probe:** https://learnsphere-q086.onrender.com/health/ready
+
+**Repository:** https://github.com/manasdeshpande06-oss/learnsphere
 
 ---
 
-## Problem Statement
+## 1. Project Overview
 
-Students studying from dense PDF lecture notes and long YouTube lectures face two recurring bottlenecks:
-1. **Unverified AI answers:** Standard LLM wrappers hallucinate or omit exact source locations when answering questions across multiple documents.
-2. **Passive reading vs. retention:** Reading summaries creates an illusion of mastery, without systematically testing recall or tracking recurring weak topics.
+Studying from long technical PDFs and multi-hour YouTube lectures often requires manually skimming pages, scrubbing through video timestamps, and building flashcards from scratch.
 
-LearnSphere AI solves both with a Python-first retrieval and assessment pipeline that enforces citation provenance on every chunk, refuses to answer when retrieved evidence is insufficient, and persists active recall quiz performance to a relational database.
+LearnSphere streamlines this workflow through a source-isolated, grounded RAG pipeline.
 
----
+Users upload their study materials once, and the platform parses, chunks, embeds, and persists them in PostgreSQL (`pgvector`). Every downstream interaction—streaming chat, summaries, study guides, key concepts, and active recall—is strictly scoped to the selected source so answers stay grounded and verifiable.
 
-## Architecture Overview
+The platform supports three primary learning workflows:
+
+- **Grounded Q&A:** Answers questions in real time over SSE with inline source citations (including YouTube timestamps) and explicit refusal on out-of-scope queries.
+- **Structured Learning Tools:** Generates summaries, study guides, and key concepts from representative chunks of the active PDF or lecture.
+- **Active Recall:** Creates source-specific flashcard and quiz decks with interactive grading.
+
+LearnSphere is engineered to run reliably under strict free-tier production constraints (**512 MB RAM / 0.1 CPU** on Render) with persistent vector storage and automated end-to-end test coverage.
+
+## 2. Key Features
+
+### 2.1 Multi-Source Ingestion (PDF & YouTube)
+
+Supports ingesting both written documents and video lectures into a unified vector store.
+
+- Upload PDFs with built-in resource guards (**25 MB file size limit** and **150-page limit**) to prevent memory exhaustion.
+- Ingest YouTube lecture URLs (including standard links, `/shorts/`, and 11-character video IDs) with timestamped transcript extraction.
+- Split extracted text into overlapping semantic chunks with page and timestamp metadata.
+- Generate batched embeddings via the Google Gemini Embeddings API (`EMBEDDING_PROVIDER=gemini`) to keep container memory low in production.
+- Persist document metadata and embeddings in PostgreSQL + `pgvector` so study materials survive server restarts and redeploys.
+
+### 2.2 Grounded Streaming Q&A
+
+Enables real-time conversational study over the selected material.
+
+- Streams responses token-by-token over Server-Sent Events (`POST /api/query/stream`).
+- Retrieves relevant chunks using PostgreSQL `pgvector` cosine distance (`<=>`).
+- Attaches inline source citations, including video timestamps (e.g., `[attention_lecture.yt, 01:15]`).
+- Enforces explicit refusal when a user asks an out-of-scope question not supported by the retrieved context.
+
+### 2.3 Active Recall & Learning Tools
+
+Turns passive reading and watching into active study sessions.
+
+- One-click **Summary**, **Study Guide**, and **Key Concepts** generation (`POST /api/query`).
+- Source-scoped **Active Recall** flashcard and quiz generation (`POST /api/recall/generate`).
+- Interactive recall grading and deck selection synced with the active workspace source.
+
+### 2.4 Strict Source & User Isolation
+
+Prevents cross-document and cross-user context leakage.
+
+- Every retrieval, summary, and flashcard query is filtered by both `user_id` and `source_id` in `PgVectorStore`.
+- Switching between multiple PDFs and YouTube videos in the sidebar updates a single normalized `activeSource` state across chat, learning tools, and Active Recall.
+- Workspace hydration (`GET /api/documents` / `/api/sources`) reconciles frontend state with the backend and prunes stale `localStorage` entries.
+
+### 2.5 Production Hardening & Reliability
+
+Designed for stability on resource-constrained cloud infrastructure.
+
+- Readiness health probe (`GET /health/ready`) validating PostgreSQL connectivity, `pgvector` availability, and live RSS memory usage.
+- Automatic `http://` to `https://` API URL normalization in the frontend to prevent TLS redirects from downgrading `POST` requests into `405 Method Not Allowed`.
+- Un-dimensioned `VECTOR` schema with `embedding_dim` filtering and SQLite `JsonVector` fallback for fast offline tests.
+
+## 3. System Architecture
+
+LearnSphere follows a modular architecture separating the React frontend, FastAPI orchestration layer, ingestion pipeline, `pgvector` storage, and Gemini LLM services.
+
+### High-Level Architecture
+
+```mermaid
+flowchart TD
+    A[User] --> B[React + Vite Frontend]
+    B -->|HTTPS / SSE| C[FastAPI Backend]
+
+    C -->|Upload PDF / YouTube URL| D[Ingestion & Resource Guards]
+    D --> E[PDF & YouTube Parsers]
+    E --> F[Gemini Embeddings API]
+    F --> G[(PostgreSQL + pgvector)]
+
+    C -->|Chat / Summary / Recall| H[PgVectorStore Retrieval]
+    H -->|Cosine Distance <=><br/>Scoped by user_id + source_id| G
+    G --> I[Grounded Prompt & Refusal Guard]
+    I --> J[Gemini Generation API]
+    J -->|SSE Stream / JSON| B
+```
+
+### Component Responsibilities
+
+| Component | Responsibility |
+| --- | --- |
+| React + Vite Frontend | Study dashboard, source sidebar, SSE streaming chat, learning tools, and Active Recall UI |
+| FastAPI Backend | REST & SSE endpoints, request validation, auth, and workflow orchestration |
+| Ingestion & Resource Guards | Enforces 25 MB / 150-page limits before parsing uploaded files |
+| PDF & YouTube Parsers | Extracts page-aware PDF text and timestamped YouTube lecture transcripts |
+| Gemini Embeddings API | Generates batched semantic embeddings without loading heavy local models into RAM |
+| PostgreSQL + `pgvector` | Stores `documents` metadata and `document_chunks` vectors with `<=>` cosine search |
+| `PgVectorStore` | Handles vector upserts, `user_id` + `source_id` scoped retrieval, representative chunks, and cleanup |
+| Grounded Prompt & Refusal Guard | Injects citation requirements and enforces refusal on unsupported out-of-scope queries |
+| Active Recall Service | Generates structured flashcard/quiz decks and grades user responses |
+| Readiness Probe (`/health/ready`) | Reports database, `pgvector`, and container memory readiness |
+
+### End-to-End Request Lifecycle
+
+1. The user uploads a PDF or submits a YouTube URL through the React dashboard.
+2. FastAPI validates file size (≤ 25 MB) and page count (≤ 150 pages), parses the content, and splits it into chunks with page or timestamp metadata.
+3. The ingestion pipeline generates batched embeddings via the Gemini API and upserts the vectors into PostgreSQL (`document_chunks`).
+4. The frontend normalizes the returned source into `activeSource` and keeps the sidebar, chat panel, and Active Recall deck synchronized.
+5. When the user asks a question, the frontend sends `{ query, source_id }` to `POST /api/query/stream`.
+6. `PgVectorStore` executes a cosine distance search (`<=>`) strictly filtered by `user_id` and `source_id`.
+7. Retrieved chunks are passed to Gemini with grounding, citation, and refusal instructions, and tokens stream back to the UI over SSE.
+8. When the user triggers Summaries, Study Guides, or Active Recall, the backend fetches representative chunks for the active `source_id` and returns structured study outputs or flashcards.
+
+## 4. Technology Stack
+
+| Layer | Technologies |
+| --- | --- |
+| Frontend | React, Vite, JavaScript, Server-Sent Events (SSE) |
+| Backend | Python 3.12, FastAPI, SQLAlchemy, Pydantic |
+| Database & Vector Store | PostgreSQL, `pgvector` (`<=>` cosine distance), SQLite (`JsonVector` test fallback) |
+| LLM & Embeddings | Google Gemini API (Generation + Batched Embeddings), optional local FastEmbed (dev) |
+| Ingestion | PDF text extraction, YouTube transcript parsing |
+| Testing & Evaluation | `pytest` (67 automated tests), DeepEval quality gates |
+| Deployment | Vercel (Frontend), Render (Backend), Managed PostgreSQL (Neon / Supabase) |
+| Version Control | Git, GitHub |
+
+## 5. Example Use Cases
+
+### PDF Study & Grounded Q&A
+
+- Upload a 40-page machine learning paper or textbook chapter.
+- Ask targeted conceptual questions and receive citation-backed explanations.
+- Generate a structured study guide and key concepts list for exam revision.
+
+### YouTube Lecture Analysis
+
+- Paste a YouTube lecture URL into the workspace.
+- Ask about specific topics covered in the lecture and jump directly to cited timestamps (e.g., `[attention_lecture.yt, 01:15]`).
+- Generate a concise summary of the lecture without re-watching the full video.
+
+### Multi-Source Switching & Active Recall
+
+- Upload multiple PDFs and YouTube lectures into the same workspace.
+- Switch between sources in the sidebar with zero cross-document leakage.
+- Generate Active Recall flashcards scoped strictly to the currently selected source.
+
+### Out-of-Scope Refusal
+
+- Ask an unrelated question (e.g., *"What is the recipe for chocolate cake?"*) while a technical PDF is selected.
+- Verify that the system explicitly refuses rather than hallucinating from general knowledge.
+
+## 6. Database and Vector Management
+
+LearnSphere uses PostgreSQL with the `pgvector` extension as both its relational database and persistent vector store.
+
+### Schema Design
+
+- **`documents`:** Stores user-owned source metadata (`source_id`, `user_id`, title, source type, URI, chunk count).
+- **`document_chunks`:** Stores text chunks alongside `user_id`, `source_id`, `metadata` (JSON), `embedding_dim`, and `embedding` (`pgvector.sqlalchemy.Vector()`).
+
+### Flexible Embedding Support
+
+The `embedding` column uses an un-dimensioned `VECTOR` type paired with `embedding_dim` filtering (and a SQLite `JsonVector` variant for local tests). This allows:
+
+- **Production:** 3072-dim Gemini embeddings with low container RAM usage.
+- **Local Development:** 384-dim local FastEmbed embeddings when developing offline.
+- **Automated Testing:** Deterministic SQLite + `JsonVector` cosine similarity fallback without requiring a live PostgreSQL daemon.
+
+## 7. Project Structure
 
 ```text
-React + Vite Client (frontend/)
-        │  Bearer JWT (HS256)
-        ▼
-FastAPI Backend (app/main.py)
- ├── Auth (app/auth/security.py, app/api/auth.py)
- │    └── PyJWT (HS256) + Argon2 password hashing (pwdlib) + Demo account endpoint
- ├── Ingestion (app/ingestion/)
- │    ├── PyMuPDF (fitz) ──► page-aware PDF segments ([file.pdf, p. 3]) with size/page limits
- │    ├── 2-Tier YouTube ──► youtube-transcript-api captions OR Gemini multimodal video fallback ([video.yt, 04:15])
- │    └── tiktoken (cl100k_base) ──► 400-token chunks / 60-token overlap
- ├── Hybrid Retrieval & Reranking (app/retrieval/)
- │    ├── Local FastEmbed Embeddings (BAAI/bge-small-en-v1.5, 384 dims, default; optional gemini-embedding-2)
- │    ├── Qdrant (filtered by user_id & optional source_id)
- │    ├── Concurrent Dense + rank-bm25 (ThreadPoolExecutor) + RRF (k=60)
- │    └── FlashRank Cross-Encoder Reranker (ms-marco-MiniLM-L-12-v2, with RRF fallback)
- ├── Guardrails, Caching & Observability
- │    ├── Input Guardrail (app/guardrails/input_guard.py): max 1,000 chars + prompt-injection regex
- │    ├── TTL + LRU Query Cache (app/cache/query_cache.py): 600s TTL, invalidated on ingest
- │    └── Langfuse Tracer (app/observability/tracing.py): node spans with strict no-op fallback
- ├── Stateful Workflows (app/workflows/)
- │    ├── 4-Route Adaptive RAG: chitchat | global_study | followup_rewrite | factual
- │    │    └── retrieve ─► fast-path / grade_relevance ─► generate (verified citations) OR refuse
- │    └── Active Recall: SM-2 Flashcard deck + MCQ/short-answer generation & grading
- └── Relational Persistence (app/db/)
-      └── SQLAlchemy (SQLite in dev / PostgreSQL required in production via DATABASE_URL)
-          Tables: users, documents, study_sessions, quiz_attempts, weak_topics, study_plans, chat_messages, flashcards, recall_attempts
+learnsphere/
+│
+├── app/
+│   ├── api/
+│   │   ├── auth.py
+│   │   ├── ingest.py
+│   │   ├── query.py
+│   │   └── recall.py
+│   ├── ingestion/
+│   ├── rag/
+│   │   ├── hybrid_search.py
+│   │   ├── recall_generator.py
+│   │   └── vector_store.py
+│   ├── config.py
+│   ├── dependencies.py
+│   ├── main.py
+│   └── models.py
+│
+├── frontend/
+│   └── src/
+│       └── Chatpdf/
+│           ├── ActiveRecallPage.jsx
+│           ├── ChatpdfDashboard.jsx
+│           ├── RightPanel.jsx
+│           ├── Sidebar.jsx
+│           ├── SourceViewer.jsx
+│           └── api.js
+│
+├── evals/
+│   └── last_eval_report.json
+│
+├── tests/
+│   ├── test_e2e_source_switching.py
+│   ├── test_eval_gates.py
+│   ├── test_pgvector_store.py
+│   ├── test_phase2_hardening.py
+│   └── test_embedder.py
+│
+├── screenshots/
+├── docker-compose.yml
+├── pyproject.toml
+├── render.yaml
+├── requirements.txt
+└── README.md
 ```
 
----
+## 8. Local Development Setup
 
-## Quickstart
+### Prerequisites
 
-### 1. Local Development
+- Python 3.12
+- Node.js and npm
+- Google Gemini API key (`GEMINI_API_KEY`)
+- PostgreSQL with `pgvector` (e.g., Neon or Supabase) — or omit for local SQLite development
 
-#### Backend (Python 3.11+)
+### Clone the Repository
+
 ```bash
-# Create and activate a virtual environment (Python 3.12 recommended)
-uv venv --python python3.12 .venv
+git clone [https://github.com/manasdeshpande06-oss/learnsphere.git](https://github.com/manasdeshpande06-oss/learnsphere.git)
+
+cd learnsphere
+```
+
+### Set Up the Python Environment
+
+```bash
+python3.12 -m venv .venv
+
 source .venv/bin/activate
 
-# Install application + test dependencies
-uv pip install -e ".[dev]"
-
-# Configure environment variables
-cp .env.example .env
-# Add your GEMINI_API_KEY and a 32+ byte JWT_SECRET in .env
-# Optional observability: set LANGFUSE_PUBLIC_KEY, LANGFUSE_SECRET_KEY, LANGFUSE_HOST
-
-# Run the FastAPI server
-uvicorn app.main:app --reload --port 8000
+pip install -r requirements.txt
 ```
 
-#### Frontend (React + Vite)
+### Configure Environment Variables
+
+Copy `.env.example` to `.env` and configure:
+
+- `GEMINI_API_KEY` — Google Gemini API key for embeddings and generation.
+- `EMBEDDING_PROVIDER` — Set to `gemini` (recommended for low RAM) or `local`.
+- `DATABASE_URL` — PostgreSQL connection string (with `pgvector` enabled) or local SQLite path.
+
+Never commit `.env` files, API keys, or database credentials.
+
+### Start the Backend
+
+From the project root:
+
+```bash
+uvicorn app.main:app --reload
+```
+
+Backend: `http://127.0.0.1:8000`
+
+API documentation: `http://127.0.0.1:8000/docs`
+
+### Start the Frontend
+
+Open a second terminal:
+
 ```bash
 cd frontend
+
 npm install
+
 npm run dev
 ```
 
-Open `http://localhost:5173`, navigate to `/getstarted`, and click **Try Demo Account** (or register a new account).
+Frontend: `http://localhost:5173`
 
-### 2. Docker Compose (FastAPI + PostgreSQL 16 + Qdrant)
+## 9. Testing and Evaluation
 
-```bash
-cp .env.example .env
-# Set GEMINI_API_KEY and JWT_SECRET in .env
+LearnSphere includes both an automated software test suite and a RAG evaluation harness.
 
-docker-compose up --build
-```
+### Automated Software Testing (`67 passed`)
 
-Services exposed:
-- **FastAPI API & Swagger Docs:** `http://localhost:8000` (`/docs`, `/health`)
-- **Qdrant Vector DB:** `http://localhost:6333`
-- **PostgreSQL 16:** `localhost:5432`
-
----
-
-## API Endpoints
-
-All `/api/ingest/*`, `/api/query`, and `/api/recall/*` endpoints require an `Authorization: Bearer <token>` header.
-
-| Method | Endpoint | Auth | Description |
-| --- | --- | --- | --- |
-| `GET` | `/health` | Public | Health check returning `{"status": "ok", "service": "learnsphere-ai"}` |
-| `GET` | `/health/ready` | Public | Readiness check returning DB, Qdrant, model load state, and Linux RSS MB |
-| `POST` | `/api/auth/register` | Public | Register user (`email`, `password >= 6`), returns Bearer JWT |
-| `POST` | `/api/auth/login` | Public | Authenticate user with Argon2 verification, returns Bearer JWT |
-| `POST` | `/api/auth/demo` | Public | Provision an isolated demo session Bearer JWT |
-| `GET` | `/api/auth/me` | Bearer JWT | Return authenticated user profile |
-| `POST` | `/api/ingest/pdf` | Bearer JWT | Upload & index a PDF (`MAX_UPLOAD_MB=25`, `MAX_PDF_PAGES=150`) |
-| `POST` | `/api/ingest/youtube` | Bearer JWT | Fetch & index a YouTube transcript (captions or Gemini video fallback) |
-| `GET` | `/api/ingest/documents` | Bearer JWT | List ingested PDF/YouTube documents for the current user |
-| `POST` | `/api/query` | Bearer JWT | Run Adaptive Hybrid RAG with relevance grading & citations |
-| `POST` | `/api/query/stream` | Bearer JWT | SSE token-by-token RAG streaming with status & citation metadata |
-| `POST` | `/api/recall/generate` | Bearer JWT | Generate SM-2 flashcard deck or MCQ/short-answer quiz from a source |
-| `GET` | `/api/recall/due` | Bearer JWT | Fetch flashcards due for spaced-repetition review |
-| `POST` | `/api/recall/review` | Bearer JWT | Submit SM-2 confidence rating (`again`/`hard`/`good`/`easy`) |
-| `POST` | `/api/recall/grade` | Bearer JWT | Grade an answer against source text & persist `QuizAttempts` / `WeakTopics` |
-| `GET` | `/api/dashboard/insights` | Bearer JWT | Return live user mastery, accuracy, due cards, and activity metrics |
-
----
-
-## Evaluation Benchmarks
-
-The ablation harness in [evals/run_evals.py](evals/run_evals.py) indexes the deterministic 10-page technical corpus ([ml_systems_notes.pdf](evals/sample_corpus/ml_systems_notes.pdf), generated by [build_sample_pdf.py](evals/build_sample_pdf.py)) and evaluates 30 queries (24 answerable + 6 out-of-scope refusal cases) from [evals/golden_dataset.json](evals/golden_dataset.json).
-
-| Metric | Baseline (Dense Only) | Production (Hybrid + Rerank + LangGraph) |
-| --- | --- | --- |
-| Recall@5 | *Pending live run* | *Pending live run* |
-| Faithfulness | *Pending live run* | *Pending live run* |
-| Citation Accuracy | *Pending live run* | *Pending live run* |
-| Refusal Accuracy | *Pending live run* | *Pending live run* |
-| P95 Latency | *Pending live run* | *Pending live run* |
-
-Run the live Baseline vs. Production ablation comparison (requires `GEMINI_API_KEY` in `.env`):
-```bash
-python evals/run_evals.py --compare
-```
-
-Run an offline pipeline smoke check (deterministic mock embedder & LLM):
-```bash
-python evals/run_evals.py --compare --mock
-```
-
----
-
-## CI/CD Quality Gates
-
-Every push and pull request to `main` runs [.github/workflows/ci_evals.yml](.github/workflows/ci_evals.yml), executing the full `pytest` suite (including [tests/test_eval_gates.py](tests/test_eval_gates.py)), the 30-question mock ablation harness, and the Vite production build—100% offline with zero API keys required.
-
-| Gate | Offline CI Threshold | Live DeepEval Threshold (`RUN_LIVE_EVALS=1`) |
-| --- | --- | --- |
-| Recall@5 | `>= 85%` | Enforced via `run_evals.py` |
-| Faithfulness | `>= 85%` | DeepEval `FaithfulnessMetric >= 0.80` |
-| Answer Relevancy | — | DeepEval `AnswerRelevancyMetric >= 0.80` |
-| Citation Accuracy | `>= 85%` | Verified against retrieved chunks |
-| Refusal Accuracy | `>= 65%` | `100%` refusal on out-of-scope cases |
-
-Run offline CI gates locally:
-```bash
-.venv/bin/pytest -v
-```
-
-Run live Gemini + DeepEval LLM-as-a-judge gates:
-```bash
-RUN_LIVE_EVALS=1 GEMINI_API_KEY=<your-key> .venv/bin/pytest tests/test_eval_gates.py -v
-```
-
----
-
-## Cloud Deployment (Vercel + Render/Railway + Neon + Qdrant Cloud)
-
-When `APP_ENV=production` is set, the backend enforces strict startup guards and requires persistent Postgres (`DATABASE_URL` cannot be `sqlite`), a strong 32+ character `JWT_SECRET`, `GEMINI_API_KEY`, and explicit `CORS_ORIGINS` (local Qdrant disk is ephemeral on Render free tier, so managed Qdrant Cloud is required for persistent vectors).
-
-1. **Managed Postgres (Neon):** Create a Neon project and copy the SQLAlchemy connection string (`postgresql+psycopg2://...sslmode=require`) for `DATABASE_URL`.
-2. **Vector Store (Qdrant Cloud):** Create a free-tier Qdrant Cloud cluster and record `QDRANT_URL` and `QDRANT_API_KEY`.
-3. **Backend API (Render or Railway):**
-   - Deploy directly from [render.yaml](render.yaml) (multi-stage [Dockerfile](Dockerfile) pre-bakes `BAAI/bge-small-en-v1.5`, FlashRank, and `cl100k_base`; `healthCheckPath: /health`).
-   - Required production env vars: `APP_ENV=production`, `EMBEDDING_PROVIDER=local`, `GEMINI_API_KEY`, `DATABASE_URL`, `QDRANT_URL`, `QDRANT_API_KEY`, `JWT_SECRET` (32+ chars), and `CORS_ORIGINS=https://your-app.vercel.app` (comma-separated or JSON array).
-   - Optional limits & demo settings: `MAX_UPLOAD_MB=25`, `MAX_PDF_PAGES=150`, `DEMO_SEED_SAMPLE=true`, `DEMO_TTL_HOURS=24`, `RATE_LIMIT_ENABLED=true`.
-4. **Frontend Client (Vercel):**
-   - Import the repository in Vercel with Root Directory set to `frontend` ([vercel.json](frontend/vercel.json) handles SPA route rewrites).
-   - Set `VITE_API_URL=https://your-api.onrender.com/api` (documented in [frontend/.env.example](frontend/.env.example)).
-
----
-
-## Running Tests
+Run the full test suite using:
 
 ```bash
 .venv/bin/pytest -v
 ```
 
----
+Coverage includes:
 
-## Load Testing
+- **End-to-End Source Switching (`tests/test_e2e_source_switching.py`):** Fresh PDF upload, multi-PDF switching (`A -> B -> A`) with zero chunk leakage, mixed YouTube + PDF switching with timestamped citations, out-of-scope refusal, workspace reload persistence, invalid `source_id` handling, and `user_id` isolation.
+- **PostgreSQL + `pgvector` (`tests/test_pgvector_store.py`):** `CREATE EXTENSION IF NOT EXISTS vector`, `<=>` cosine distance SQL compilation, CRUD operations, and `/api/sources` + `/api/documents` hydration.
+- **Production Hardening (`tests/test_phase2_hardening.py`):** File-size/page-limit guards and `/health/ready` checks.
 
-Simulate 25 concurrent users for 60 seconds against a running FastAPI instance (`uvicorn app.main:app --port 8000`) using [load_tests/locustfile.py](load_tests/locustfile.py) (50% unique cache-miss queries, 30% repeated cache-hit queries, and 20% prompt-injection guardrail probes; exits non-zero if unexpected failures exceed 1%):
+### RAG Evaluation Infrastructure (`tests/test_eval_gates.py`)
+
+Offline deterministic evaluation suite (`n = 30`):
+
+| Metric | Score | Objective |
+| --- | --- | --- |
+| **Recall@5** | **100.00%** | Ground-truth chunk retrieved within top 5 results |
+| **MRR@5** | **0.89** | Ranking precision of the first relevant chunk |
+| **Faithfulness** | **93.33%** | Generated claims supported by retrieved context |
+| **Citation Accuracy** | **93.33%** | Inline citations match retrieved source chunks |
+| **Refusal Accuracy** | **66.67%** | Out-of-scope queries explicitly refused |
+| **P95 Latency (offline)** | **4.2 ms** | Offline pipeline execution latency |
+
+Live DeepEval quality gates are also included and can be executed with:
 
 ```bash
-.venv/bin/locust -f load_tests/locustfile.py --headless -u 25 -r 5 -t 60s --stop-timeout 10s --host http://127.0.0.1:8000
+RUN_LIVE_EVALS=1 .venv/bin/pytest tests/test_eval_gates.py -v -s
 ```
+
+## 10. Deployment Architecture
+
+LearnSphere uses a split cloud deployment architecture optimized for $0/month free-tier hosting.
+
+### Frontend
+
+- **Framework:** React + Vite
+- **Hosting:** Vercel
+- **Root Directory:** `frontend/`
+- **Application:** https://learnsphereai-app.vercel.app
+
+### Backend
+
+- **Framework:** FastAPI
+- **Hosting:** Render (Free Tier — 512 MB RAM / 0.1 CPU)
+- **Application:** https://learnsphere-q086.onrender.com
+- **Readiness Probe:** https://learnsphere-q086.onrender.com/health/ready
+
+### Database & Vector Storage
+
+- **Database:** PostgreSQL + `pgvector` (Neon / Supabase)
+- **Persistence:** Embeddings and document metadata persist across Render restarts and redeploys.
+
+### Deployment Overview
+
+```mermaid
+flowchart TD
+    USER[User Browser]
+
+    subgraph VERCEL["Vercel - Frontend"]
+        REACT[React + Vite Application]
+        URL[HTTPS Auto-Upgrade Client]
+        REACT --> URL
+    end
+
+    subgraph RENDER["Render - Backend (512MB RAM)"]
+        FASTAPI[FastAPI Application]
+        INGEST[PDF / YouTube Ingestion]
+        RAG[PgVectorStore & Recall Engine]
+        FASTAPI --> INGEST
+        FASTAPI --> RAG
+    end
+
+    subgraph EXTERNAL["External Services"]
+        PG[(PostgreSQL + pgvector)]
+        GEMINI[Google Gemini API<br/>Embeddings + Generation]
+    end
+
+    USER --> REACT
+    URL -->|HTTPS / SSE| FASTAPI
+
+    INGEST --> GEMINI
+    INGEST --> PG
+    RAG --> PG
+    RAG --> GEMINI
+```
+
+## 11. Engineering Challenges and Technical Decisions
+
+**Migrating from Ephemeral Qdrant to PostgreSQL + `pgvector`**
+
+Local Qdrant storage on Render's ephemeral filesystem wiped vector indices on every deploy or 15-minute idle spin-down, leaving orphaned document records with zero chunks. Replacing Qdrant with `pgvector` inside PostgreSQL provided persistent vector storage at $0 cost and simplified `user_id` + `source_id` isolation.
+
+**Operating Within a 512 MB RAM / 0.1 CPU Budget**
+
+Running local ONNX embeddings (`EMBEDDING_PROVIDER=local`) alongside PDF parsing pushed container memory past Render's 512 MB ceiling, causing OOM crashes (`502` / missing CORS headers). Offloading production embeddings to the Gemini API and enforcing 25 MB / 150-page upload guards kept memory usage stable.
+
+**Preventing TLS Redirect `405 Method Not Allowed` Errors**
+
+Hardened frontend API base URL resolution to automatically upgrade non-localhost `http://` URLs to `https://`, preventing Render's TLS redirect from downgrading `POST /api/recall/generate` requests into `GET`.
+
+**Unified Frontend Source State**
+
+Normalized `activeSource` across fresh uploads, `/api/documents` hydration, and sidebar clicks so chat, summaries, and Active Recall stay synchronized across source switches and page reloads.
+
+## 12. Current Limitations and Future Improvements
+
+Potential areas for continued development include:
+
+- Tightening the out-of-scope refusal threshold to push Refusal Accuracy above 90%.
+- Adding spaced-repetition scheduling (SM-2) to Active Recall flashcard decks.
+- Expanding live DeepEval faithfulness and relevancy checks into automated CI release gates.
+- Supporting additional study formats such as PowerPoint slides and audio lecture recordings.
+- Reducing cold-start latency on free-tier backend wake-ups.
+
+These are areas for future development, not features claimed as already completed.
+
+## 13. About
+
+**Manas Deshpande**
+
+Computer Engineering Student | AI & Machine Learning
+
+Interested in developing practical AI applications involving Large Language Models, Retrieval-Augmented Generation, evaluation pipelines, and production-ready backend systems.
+
+**GitHub:** https://github.com/manasdeshpande06-oss
+
+**Live Project:** https://learnsphereai-app.vercel.app
+
+---
+
+*LearnSphere — Grounded RAG & Active Recall for PDFs and YouTube Lectures.*
